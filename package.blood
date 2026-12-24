@@ -1,0 +1,26 @@
+Package {
+    name: "blooddock"
+    version: "1.0.0"
+    entry: "blooddock.main"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "image", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["bd_*"]
+        linux: Link {
+            c_sources: ["native/dock_x11.c"]
+            include_dirs: ["native"]
+            c_flags: ["-std=c23"]
+            libs: ["X11", "Xext", "m"]
+        }
+        windows: Link {
+            c_sources: ["native/dock_win.c"]
+            include_dirs: ["native"]
+            c_flags: ["-std=c23"]
+            libs: ["user32", "gdi32", "shell32", "shlwapi", "ole32", "oleaut32", "uuid", "psapi", "dwmapi", "advapi32"]
+        }
+    }
+}

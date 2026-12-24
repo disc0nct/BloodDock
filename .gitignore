@@ -1,0 +1,11 @@
+.blood/
+dist/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/BloodDock
+/blood-dock
