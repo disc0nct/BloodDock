@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>blooddock.desktop</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>BloodDock</name>
+  <summary>Sleek application dock built in Blood</summary>
+  <description>
+    <p>BloodDock is a slim application dock for Linux desktops with pinned and running apps, smooth magnification, running indicators, tabbed Preferences, dock styles, and auto-hide.</p>
+  </description>
+  <launchable type="desktop-id">blooddock.desktop</launchable>
+  <provides>
+    <binary>BloodDock</binary>
+  </provides>
+  <url type="homepage">https://github.com/disc0nct/BloodDock</url>
+  <releases>
+    <release version="1.0.0" date="2026-12-24">
+      <description>
+        <p>Initial BloodDock release with Debian and RPM packages.</p>
+      </description>
+    </release>
+  </releases>
+</component>

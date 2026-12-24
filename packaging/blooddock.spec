@@ -1,0 +1,75 @@
+Name:           blooddock
+Version:        1.0.0
+Release:        1
+Summary:        Sleek application dock built in Blood
+License:        MIT
+URL:            https://github.com/disc0nct/BloodDock
+Source0:        %{name}-%{version}.tar.gz
+BuildArch:      x86_64
+ExclusiveArch:  x86_64
+Requires:       glib2
+
+%global debug_package %{nil}
+%define __os_install_post %{nil}
+
+%description
+BloodDock is a slim application dock for Linux desktops with pinned and
+running apps, continuous bell-curve magnification, glowing running
+indicators, tabbed Preferences, dock styles, and full off-screen auto-hide.
+
+%prep
+%autosetup
+
+%build
+# Prebuilt release binary is shipped in the binary package tarball.
+
+%install
+rm -rf %{buildroot}
+install -d %{buildroot}%{_bindir}
+install -d %{buildroot}%{_libdir}/blooddock
+install -d %{buildroot}%{_datadir}/applications
+install -d %{buildroot}%{_datadir}/metainfo
+install -d %{buildroot}%{_datadir}/doc/blooddock
+install -m 0755 BloodDock %{buildroot}%{_libdir}/blooddock/BloodDock
+install -m 0644 libwgpu_native.so %{buildroot}%{_libdir}/blooddock/libwgpu_native.so
+install -m 0755 blooddock-wrapper.sh %{buildroot}%{_bindir}/BloodDock
+install -m 0644 blooddock.desktop %{buildroot}%{_datadir}/applications/blooddock.desktop
+install -m 0644 blooddock.metainfo.xml %{buildroot}%{_datadir}/metainfo/blooddock.metainfo.xml
+install -m 0644 LICENSE README.md CHANGELOG.md %{buildroot}%{_datadir}/doc/blooddock/
+install -d %{buildroot}%{_datadir}/doc/blooddock/docs
+install -m 0644 docs/*.md %{buildroot}%{_datadir}/doc/blooddock/docs/
+for size in 16 24 32 48 64 128 256 512; do
+  install -D -m 0644 "assets/icon/blooddock-${size}.png" "%{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/blooddock.png"
+done
+
+%files
+%{_bindir}/BloodDock
+%{_libdir}/blooddock/BloodDock
+%{_libdir}/blooddock/libwgpu_native.so
+%{_datadir}/applications/blooddock.desktop
+%{_datadir}/metainfo/blooddock.metainfo.xml
+%{_datadir}/icons/hicolor/*/apps/blooddock.png
+%license %{_datadir}/doc/blooddock/LICENSE
+%doc %{_datadir}/doc/blooddock/README.md
+%doc %{_datadir}/doc/blooddock/CHANGELOG.md
+%doc %{_datadir}/doc/blooddock/docs/*
+
+%post
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q %{_datadir}/applications || :
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q -t %{_datadir}/icons/hicolor || :
+fi
+
+%postun
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database -q %{_datadir}/applications || :
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q -t %{_datadir}/icons/hicolor || :
+fi
+
+%changelog
+* Thu Dec 24 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.0.0-1
+- Initial BloodDock release

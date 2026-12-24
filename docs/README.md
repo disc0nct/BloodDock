@@ -1,0 +1,48 @@
+# BloodDock Documentation
+
+BloodDock is a slim, fast Linux application dock built in Blood with a native X11/EWMH helper. The main [README](../README.md) is the short project overview; this directory contains the complete documentation.
+
+## Start here
+
+- [Installation](installation.md) — packages, source builds, launcher setup, and uninstall
+- [User guide](user-guide.md) — dock controls, app icons, Preferences, animations, auto-hide, workspace filtering, and startup
+- [Configuration reference](configuration.md) — every `settings.conf` key, ranges, defaults, and `apps.conf` format
+- [Architecture](architecture.md) — modules, event/timer flow, animation engine, X11/EWMH helper, and packaging
+- [Development guide](development.md) — build, test, adding settings/messages, release checks, and contribution notes
+- [Troubleshooting](troubleshooting.md) — common launch, icon, auto-hide, startup, Wayland, and build issues
+- [Windows 11](windows.md) — native Windows build/test instructions and preview limitations
+
+## Quick start
+
+Install a release package from [GitHub Releases](https://github.com/disc0nct/BloodDock/releases):
+
+```sh
+# Debian / Ubuntu / Linux Mint
+sudo apt install ./blooddock_1.0.0_amd64.deb
+
+# Fedora / RHEL / openSUSE
+sudo dnf install ./blooddock-1.0.0-1.x86_64.rpm
+```
+
+Launch `BloodDock` from your desktop's application menu, or run `BloodDock` in a terminal.
+
+Run from a source checkout:
+
+```sh
+./run.sh
+```
+
+Open Preferences by right-clicking any dock icon and choosing **Settings**.
+
+## At a glance
+
+| Area | Summary |
+|---|---|
+| Platform | Linux X11 (Wayland through XWayland), EWMH-compatible window managers |
+| Default theme / style | Blood / Neon |
+| Default pins | Web browser, file manager, terminal, text editor |
+| Hide/show motion | Glide, Spring, Snappy, Instant with adjustable duration |
+| Auto-hide | Full off-screen auto-hide or intelligent overlap-only auto-hide, with delay and edge trigger controls |
+| Configuration | `~/.config/blooddock/settings.conf` and `apps.conf` |
+| Packages | `.deb`, `.rpm`, and `SHA256SUMS` releases |
+| License | MIT |

@@ -1,0 +1,69 @@
+# Windows 11
+
+BloodDock has a native Windows backend (`native/dock_win.c`) using Win32 APIs and the vendored Blood `ui` Windows host (DirectComposition/D3D12/DirectWrite). This port is in preview and needs verification on a real Windows 11 machine.
+
+## Requirements
+
+- Windows 11 x64
+- [Blood](https://github.com/anomalyco/blood) Windows toolchain (PowerShell 7, Clang 16+, `lld-link`, MSVC C++ Build Tools with the Desktop C++ workload, and the Windows 10/11 SDK)
+- Run commands from PowerShell 7 in the repository root
+
+If Blood is not installed yet, follow the Windows bootstrap instructions in the Blood repository (`docs/windows-bootstrap.md`), then verify:
+
+```powershell
+blood --version
+```
+
+## Build and run from source
+
+```powershell
+blood check blooddock.main
+blood test dock_model_tests.blood
+blood build blooddock.main -o BloodDock.exe --release
+.\BloodDock.exe
+```
+
+Or build the portable package:
+
+```powershell
+pwsh -File .\packaging\build-windows.ps1
+```
+
+This produces `dist\BloodDock-1.0.0-windows-x64.zip`. Extract it and run:
+
+```powershell
+pwsh -ExecutionPolicy Bypass -File .\install-windows.ps1
+```
+
+The installer copies the app to `%LOCALAPPDATA%\Programs\BloodDock` and creates a Start Menu shortcut. Use `-Uninstall` to remove them.
+
+## Platform behavior
+
+- **Config:** `%APPDATA%\blooddock\settings.conf` and `apps.conf`
+- **Icons cache:** `%APPDATA%\blooddock\icons\*.png`
+- **Start at login:** writes `BloodDock.cmd` under
+  `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`
+- **Apps:** discovers Start Menu `.lnk` shortcuts and builtin File Explorer, browser, terminal, and Notepad entries. Icons are extracted from executables and cached as PNG.
+- **Windows:** the dock is a topmost tool window with a rounded window region; placement, auto-hide, intelligent auto-hide, magnification, animations, themes/styles, and Preferences work the same way as Linux.
+
+## Preview limitations
+
+- The in-app updater install/download flow is Linux-only for now; the Windows preview shows an update-unavailable message instead of installing packages.
+- Workspace-only running-app filtering is a no-op on Windows.
+- UWP/Microsoft Store-only shortcuts that do not resolve to a normal `.exe` target are skipped.
+- Multi-monitor mixed-DPI placement uses simple per-window DPI conversion; single-monitor scaling is the primary supported path.
+- No signed installer/MSI is produced yet; use the portable ZIP.
+
+## Verification checklist
+
+When testing on Windows 11, check:
+
+1. `blood check blooddock.main` and `blood test dock_model_tests.blood`.
+2. `blood build blooddock.main -o BloodDock.exe --release` succeeds.
+3. Dock appears centered on the bottom edge with four default pinned icons.
+4. Hover zoom, theme/style, Preferences, and animations work.
+5. Clicking, middle-clicking, minimizing, and right-click actions work.
+6. Auto-hide and intelligent auto-hide work on all four edges.
+7. Start-at-login toggle creates/removes `BloodDock.cmd` in Startup.
+
+Share the exact PowerShell output and any error messages when reporting issues so the Windows path can be iterated quickly.

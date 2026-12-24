@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=BloodDock
+Comment=Sleek application dock built in Blood
+Exec=BloodDock
+Icon=blooddock
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+StartupWMClass=BloodDock
