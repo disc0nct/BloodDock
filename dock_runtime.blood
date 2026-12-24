@@ -1,0 +1,905 @@
+namespace blooddock
+
+/// Native X11/EWMH helper compiled from `native/dock_x11.c`.
+pub extern service X11Dock {
+    fn bd_force_x11() -> i32 = "bd_force_x11";
+    fn bd_find_window() -> u64 = "bd_find_window";
+    fn bd_move_raise(win: u64, x: i32, y: i32) -> i32 = "bd_move_raise";
+    fn bd_raise(win: u64) -> i32 = "bd_raise";
+    fn bd_lower(win: u64) -> i32 = "bd_lower";
+    fn bd_place_settings(x: i32, y: i32) -> i32 = "bd_place_settings";
+    fn bd_window_overlaps(x: i32, y: i32, w: i32, h: i32) -> i32 = "bd_window_overlaps";
+    fn bd_set_workspace_only(on: i32) -> i32 = "bd_set_workspace_only";
+    fn bd_watch_pointer(win: u64, on: i32) -> i32 = "bd_watch_pointer";
+    fn bd_pointer_inside(win: u64, kx: i32, ky: i32, kw: i32, kh: i32) -> i32 = "bd_pointer_inside";
+    fn bd_shape(win: u64, w: i32, h: i32, r: i32) -> i32 = "bd_shape";
+    fn bd_query(mut out: [u8]) -> i32 = "bd_query";
+    fn bd_query_procs(mut out: [u8]) -> i32 = "bd_query_procs";
+    fn bd_focus(win: u64) -> i32 = "bd_focus";
+    fn bd_minimize(win: u64) -> i32 = "bd_minimize";
+    fn bd_close(win: u64) -> i32 = "bd_close";
+    fn bd_update_check_start() -> i32 = "bd_update_check_start";
+    fn bd_update_install_start() -> i32 = "bd_update_install_start";
+    fn bd_platform() -> i32 = "bd_platform";
+    fn bd_win_apps(mut out: [u8]) -> i32 = "bd_win_apps";
+    fn bd_win_launch_file() -> i32 = "bd_win_launch_file";
+}
+
+/// True when running on native Windows (OS env is set to Windows_NT).
+pub fn os_is_windows() -> bool needs { std.sys.Env } {
+    (std.sys.Env.var("OS") ?? "") == "Windows_NT"
+}
+
+/// Current application version shown by the updater UI.
+pub const APP_VERSION: str = "1.0.0";
+
+/// File locations for the dock.
+pub struct DockPaths {
+    pub home: str
+    pub config_dir: str
+    pub config_file: str
+}
+
+/// A dock application: parsed desktop entry, loaded icon bytes, and live window state.
+pub struct DockApp {
+    pub entry: DesktopEntry
+    pub aliases: Vec<str>
+    pub icon: ui.ImageId
+    pub rgba: Vec<u8>
+    pub tint: u8
+    pub windows: Vec<u64>
+    pub active: bool
+    pub proc_running: bool
+    /// True for apps pinned in `apps.conf`; false for running-only apps shown on the dock.
+    pub pinned: bool
+}
+
+/// One installable/available desktop app shown in Preferences.
+pub struct AvailApp {
+    pub stem: str
+    pub name: str
+    pub source_path: str
+    pub aliases: Vec<str>
+    pub wm_class: str
+}
+
+const ICON_SUBDIRS: [str; 35] = [
+    "apps/256", "apps/128", "apps/96", "apps/64", "apps/48", "apps/32", "apps/24", "apps/22", "apps/16",
+    "256x256/apps", "128x128/apps", "96x96/apps", "64x64/apps", "48x48/apps", "32x32/apps", "24x24/apps", "22x22/apps", "16x16/apps",
+    "places/128", "places/96", "places/64", "places/48", "places/32", "places/24", "places/22", "places/16",
+    "128x128/places", "96x96/places", "64x64/places", "48x48/places", "32x32/places", "24x24/places", "22x22/places", "16x16/places",
+    "scalable/apps",
+]
+
+pub fn dock_paths() -> DockPaths needs { std.sys.Env } {
+    if os_is_windows() {
+        let home = std.sys.Env.var("USERPROFILE") ?? "C:/Users/Default"
+        let cfg = std.sys.Env.var("APPDATA") ?? "$home/AppData/Roaming"
+        let dir = "$cfg/blooddock"
+        return DockPaths { home: home.clone(), config_dir: dir.clone(), config_file: "$dir/apps.conf" }
+    }
+    let home = std.sys.Env.var("HOME") ?? "/home/silini"
+    let cfg = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
+    let dir = "$cfg/blooddock"
+    DockPaths { home: home.clone(), config_dir: dir.clone(), config_file: "$dir/apps.conf" }
+}
+
+/// Path of the persisted preferences file (`~/.config/blooddock/settings.conf`).
+pub fn settings_file() -> str needs { std.sys.Env } {
+    let p = dock_paths()
+    "${p.config_dir}/settings.conf"
+}
+
+pub fn load_settings_file(path: str) -> Settings needs { std.sys.Fs } {
+    parse_settings(read_text_opt(path) ?? "")
+}
+
+pub fn save_settings_file(path: str, s: Settings) needs { std.sys.Fs } {
+    let at = path.rfind("/") catch { NotFound {} => return }
+    let dir = path[0..at].clone()
+    let _ = std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => return }
+    let _ = std.sys.write_text(path, format_settings(s)) catch { std.sys.IoError { .. } => return }
+}
+
+pub fn autostart_desktop_text(exec_path: str, enabled: bool) -> str {
+    let state = if enabled { "true" } else { "false" }
+    let hidden = if enabled { "false" } else { "true" }
+    "[Desktop Entry]\nType=Application\nName=BloodDock\nComment=Application dock\nExec=$exec_path\nTerminal=false\nX-GNOME-Autostart-enabled=$state\nHidden=$hidden\n"
+}
+
+pub fn autostart_text_enabled(text: str) -> bool {
+    text.contains("[Desktop Entry]") && !text.contains("Hidden=true")
+}
+
+pub fn autostart_windows_script(exec_path: str, enabled: bool) -> str {
+    if enabled {
+        "rem BloodDock-Startup-Enabled\r\n@echo off\r\nstart \"\" \"$exec_path\"\r\nexit /b 0\r\n"
+    } else {
+        "rem BloodDock-Startup-Disabled\r\n@echo off\r\nexit /b 0\r\n"
+    }
+}
+
+pub fn autostart_path() -> str needs { std.sys.Env } {
+    if os_is_windows() {
+        let home = std.sys.Env.var("USERPROFILE") ?? "C:/Users/Default"
+        let appdata = std.sys.Env.var("APPDATA") ?? "$home/AppData/Roaming"
+        return "$appdata/Microsoft/Windows/Start Menu/Programs/Startup/BloodDock.cmd"
+    }
+    let home = std.sys.Env.var("HOME") ?? "/home/silini"
+    let cfg = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
+    "$cfg/autostart/blooddock.desktop"
+}
+
+pub fn autostart_exec_path() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if os_is_windows() {
+        let exe = std.sys.Process.self_path() catch { std.sys.IoError { .. } => "" }
+        if exe.len > 0u64 { return exe }
+        return "BloodDock.exe"
+    }
+    if file_exists("/usr/bin/BloodDock") { return "/usr/bin/BloodDock" }
+    let home = std.sys.Env.var("HOME") ?? "/home/silini"
+    let user_bin = "$home/.local/bin/BloodDock"
+    if file_exists(user_bin) { return user_bin }
+    let exe = std.sys.Process.self_path() catch { std.sys.IoError { .. } => "" }
+    if exe.len > 0u64 { return exe }
+    "BloodDock"
+}
+
+pub fn autostart_is_enabled() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let p = autostart_path()
+    if !file_exists(p) { return false }
+    let text = read_text_opt(p) ?? ""
+    if os_is_windows() { return text.contains("BloodDock-Startup-Enabled") }
+    autostart_text_enabled(text)
+}
+
+pub fn set_autostart(enabled: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let p = autostart_path()
+    let at = p.rfind("/") catch { NotFound {} => return }
+    let dir = p[0..at].clone()
+    let _ = std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => return }
+    if os_is_windows() {
+        let _ = std.sys.write_text(p, autostart_windows_script(autostart_exec_path(), enabled)) catch { std.sys.IoError { .. } => return }
+        return
+    }
+    let _ = std.sys.write_text(p, autostart_desktop_text(autostart_exec_path(), enabled)) catch { std.sys.IoError { .. } => return }
+}
+
+/// User config directory used for updater scratch/status files.
+pub fn update_dir() -> str needs { std.sys.Env } {
+    if os_is_windows() {
+        let p = dock_paths()
+        return p.config_dir
+    }
+    if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(x) {
+        if x.len > 0u64 { return "$x/blooddock" }
+    }
+    if std.sys.Env.var("HOME") is .Some(h) {
+        if h.len > 0u64 { return "$h/.config/blooddock" }
+    }
+    "/tmp/blooddock"
+}
+
+fn update_file(name: str) -> str needs { std.sys.Env } {
+    "${update_dir()}/$name"
+}
+
+/// Starts the detached background release check (curl/wget).
+pub fn update_check_start() -> bool needs { X11Dock } {
+    X11Dock.bd_update_check_start() == 1i32
+}
+
+pub fn update_check_finished() -> bool needs { std.sys.Fs, std.sys.Env } {
+    file_exists(update_file("update-check.rc"))
+}
+
+/// Reads a finished check; None for network/parse errors.
+pub fn update_check_result() -> Option<ReleaseInfo> needs { std.sys.Fs, std.sys.Env } {
+    let rc = read_text_opt(update_file("update-check.rc")) ?? ""
+    if rc.trim() != "0" { return .None }
+    let json = read_text_opt(update_file("update-check.json")) ?? ""
+    parse_release_info(json)
+}
+
+/// Writes selected asset URLs and starts detached download/verify/pkexec install.
+pub fn update_install_start(package_url: str, sums_url: str, kind: str) -> bool needs { X11Dock, std.sys.Fs, std.sys.Env } {
+    let dir = update_dir()
+    let _ = std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => return false }
+    let _ = std.sys.write_text(update_file("update-package.url"), package_url) catch { std.sys.IoError { .. } => return false }
+    let _ = std.sys.write_text(update_file("update-sums.url"), sums_url) catch { std.sys.IoError { .. } => return false }
+    let _ = std.sys.write_text(update_file("update-kind"), kind) catch { std.sys.IoError { .. } => return false }
+    X11Dock.bd_update_install_start() == 1i32
+}
+
+pub fn update_install_rc() -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let p = update_file("update-install.rc")
+    if !file_exists(p) { return .None }
+    .Some((read_text_opt(p) ?? "").trim().clone())
+}
+
+pub fn update_install_error() -> str needs { std.sys.Fs, std.sys.Env } {
+    (read_text_opt(update_file("update-install.error")) ?? "").trim().clone()
+}
+
+/// Detects whether this system should install .deb or .rpm update assets.
+pub fn update_package_kind() -> str needs { std.sys.Fs } {
+    let deb = file_exists("/etc/debian_version") || file_exists("/usr/bin/dpkg") || file_exists("/usr/bin/apt-get")
+    let rpm = file_exists("/usr/bin/rpm") || file_exists("/usr/bin/dnf") || file_exists("/usr/bin/yum")
+        || file_exists("/usr/bin/zypper") || file_exists("/etc/redhat-release")
+        || file_exists("/etc/fedora-release") || file_exists("/etc/SUSE-brand")
+    choose_package_kind(deb, rpm)
+}
+
+/// Shell command that backgrounds the whole sleep+relaunch group so it returns immediately.
+pub fn restart_script(launcher: str) -> str {
+    let quoted = shell_quote(launcher) ?? "BloodDock"
+    "(sleep 2; nohup $quoted >/dev/null 2>&1) &"
+}
+
+/// Schedules a detached relaunch through the installed launcher after a successful update.
+pub fn restart_dock() needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let launcher = autostart_exec_path()
+    let _ = run_shell(restart_script(launcher))
+}
+
+/// Appends `spec` to the pinned-app config unless it is already present.
+pub fn append_config_entry(path: str, spec: str) needs { std.sys.Fs } {
+    let line = spec.trim()
+    if line.len == 0u64 { return }
+    let text = read_text_opt(path) ?? ""
+    for raw in text.lines() {
+        if raw.trim() == line { return }
+    }
+    let out = text
+    if out.len > 0u64 && !out.ends_with("\n") { out.push("\n") }
+    out.push(line.clone())
+    out.push("\n")
+    let _ = std.sys.write_text(path, out) catch { std.sys.IoError { .. } => return }
+}
+
+/// Loads the BloodDock brand PNG (installed hicolor icon or the repo asset beside the binary).
+pub fn load_logo_rgba() -> Vec<u8> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let cands: Vec<str> = []
+    if !os_is_windows() {
+        let home = std.sys.Env.var("HOME") ?? "/home/silini"
+        cands.push("$home/.local/share/icons/hicolor/128x128/apps/blooddock.png")
+        cands.push("/usr/share/icons/hicolor/128x128/apps/blooddock.png")
+        cands.push("/usr/share/pixmaps/blooddock.png")
+    }
+    let exe = std.sys.Process.self_path() catch { std.sys.IoError { .. } => "" }
+    if exe.len > 0u64 {
+        let ls = exe.rfind("/") catch { NotFound {} => 0u64 }
+        let bs = exe.rfind("\\") catch { NotFound {} => 0u64 }
+        let at = std.num.max(ls, bs)
+        if at > 0u64 {
+            let dir = exe[0..at].clone()
+            cands.push("$dir/assets/icon/blooddock-128.png")
+        }
+    }
+    for path in cands {
+        if file_exists(path) {
+            if decode_icon_rgba(path) is .Some(px) { return px }
+        }
+    }
+    []
+}
+
+fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+}
+
+fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let out = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => return .None
+        std.Malformed { .. } => return .None
+    }
+    .Some(out)
+}
+
+fn run_shell(script: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/sh")
+    std.sys.arg(mut cmd, "-c")
+    std.sys.arg(mut cmd, script)
+    let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return false }
+    out.status is .Code(0)
+}
+
+/// Opens a `.desktop` entry detached through `gio launch`/`gtk-launch`.
+pub fn launch_entry(e: DesktopEntry) -> bool needs { std.sys.Process, X11Dock, std.sys.Env, std.sys.Fs } {
+    if os_is_windows() {
+        let dir = update_dir()
+        let _ = std.sys.Fs.make_dir_all(dir.clone()) catch { std.sys.IoError { .. } => return false }
+        let text = "${e.source_path}\n${e.exec}\n"
+        let _ = std.sys.write_text("$dir/launch.txt", text) catch { std.sys.IoError { .. } => return false }
+        return X11Dock.bd_win_launch_file() == 1i32
+    }
+    match launch_command(e) {
+        .Some(cmd) => run_shell(cmd)
+        .None => false
+    }
+}
+
+/// Application directories searched for `*.desktop` files (XDG + Flatpak exports).
+pub fn desktop_dirs(home: str) -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    let data_home = std.sys.Env.var("XDG_DATA_HOME") ?? "$home/.local/share"
+    out.push("$data_home/applications")
+    if std.sys.Env.var("XDG_DATA_DIRS") is .Some(ds) {
+        for d in ds.split(":") {
+            if d.len == 0u64 { continue }
+            let p = "$d/applications"
+            if !out.contains(p) { out.push(p.clone()) }
+        }
+    }
+    for fixed in ["/usr/local/share/applications", "/usr/share/applications", "/var/lib/flatpak/exports/share/applications", "$home/.local/share/flatpak/exports/share/applications", "/var/lib/snapd/desktop/applications"] {
+        if !out.contains(fixed) { out.push(fixed.clone()) }
+    }
+    out
+}
+
+fn resolve_desktop(dirs: Vec<str>, spec: str) -> Option<str> needs { std.sys.Fs } {
+    if spec.starts_with("/") {
+        if file_exists(spec) { return .Some(spec.clone()) }
+        return .None
+    }
+    let names: Vec<str> = []
+    if spec.ends_with(".desktop") {
+        names.push(spec.clone())
+    } else {
+        names.push("${spec}.desktop")
+        names.push(spec.clone())
+    }
+    for d in dirs {
+        for name in names {
+            let p = "$d/$name"
+            if file_exists(p) { return .Some(p) }
+        }
+    }
+    .None
+}
+
+fn render_config(ids: Vec<str>) -> str {
+    let out = "# BloodDock pinned apps: one .desktop id per line.\n# Edit and reopen BloodDock to apply; right-click an icon to unpin it.\n"
+    for id in ids {
+        out.push(id)
+        out.push("\n")
+    }
+    out
+}
+
+fn ensure_config(paths: DockPaths, dirs: Vec<str>) needs { std.sys.Fs } {
+    if file_exists(paths.config_file) { return }
+    let installed: Vec<str> = []
+    for c in default_candidates() {
+        if resolve_desktop(dirs, c) is .Some(_) { installed.push(c.clone()) }
+    }
+    let ids = default_pins(installed)
+    let _ = std.sys.Fs.make_dir_all(paths.config_dir) catch { std.sys.IoError { .. } => return }
+    let _ = std.sys.write_text(paths.config_file, render_config(ids)) catch { std.sys.IoError { .. } => return }
+}
+
+fn icon_roots(home: str) -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("$home/.local/share/icons")
+    out.push("$home/.icons")
+    out.push("/usr/share/icons")
+    out.push("/usr/local/share/icons")
+    out
+}
+
+fn list_dir_names(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return out }
+    for e in entries { out.push(e.name.clone()) }
+    out
+}
+
+fn strip_quotes(s: str) -> str {
+    let t = s.trim()
+    if t.len >= 2u64 && ((t.starts_with("\"") && t.ends_with("\"")) || (t.starts_with("'") && t.ends_with("'"))) {
+        return t[1u64..t.len - 1u64].clone()
+    }
+    t.clone()
+}
+
+fn gtk_icon_theme(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = read_text_opt(path)?
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.starts_with("gtk-icon-theme-name") {
+            let eq = line.find("=") ?? line.len
+            if eq < line.len {
+                let v = line[eq + 1u64..line.len].trim()
+                if v.len > 0u64 { return .Some(strip_quotes(v)) }
+            }
+        }
+    }
+    .None
+}
+
+fn kde_icon_theme(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = read_text_opt(path)?
+    let in_icons = false
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.starts_with("[") {
+            in_icons = line == "[Icons]"
+            continue
+        }
+        if !in_icons { continue }
+        if line.starts_with("Theme=") {
+            let v = line[6u64..line.len].trim()
+            if v.len > 0u64 { return .Some(strip_quotes(v)) }
+        }
+    }
+    .None
+}
+
+fn push_theme(mut out: Vec<str>, name: str) {
+    let t = name.trim()
+    if t.len == 0u64 { return }
+    if out.contains(t) { return }
+    out.push(t.clone())
+}
+
+/// Icon themes to try in order: the current GTK/KDE theme, common fallbacks, then every theme
+/// directory installed on the machine (so GNOME, MATE, XFCE, KDE, Cinnamon, ... all work).
+fn icon_themes(paths: DockPaths) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    if gtk_icon_theme("${paths.home}/.config/gtk-4.0/settings.ini") is .Some(t) { push_theme(mut out, t) }
+    if gtk_icon_theme("${paths.home}/.config/gtk-3.0/settings.ini") is .Some(t) { push_theme(mut out, t) }
+    if gtk_icon_theme("${paths.home}/.gtkrc-2.0") is .Some(t) { push_theme(mut out, t) }
+    if kde_icon_theme("${paths.home}/.config/kdeglobals") is .Some(t) { push_theme(mut out, t) }
+    for fallback in ["hicolor", "Adwaita", "breeze", "breeze-dark", "Papirus", "Papirus-Dark", "ePapirus", "Yaru", "Mint-Y", "Mint-X", "elementary", "Tango", "HighContrast"] {
+        push_theme(mut out, fallback)
+    }
+    for root in icon_roots(paths.home) {
+        for name in list_dir_names(root) {
+            push_theme(mut out, name)
+        }
+    }
+    out
+}
+
+fn load_icon_rgba(icon: str, themes: Vec<str>, home: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    if icon.len == 0u64 { return .None }
+    if icon.starts_with("/") {
+        return decode_icon_rgba(icon)
+    }
+    if icon.len >= 3u64 && icon.byte(1) == 58u8 && (icon.byte(2) == 47u8 || icon.byte(2) == 92u8) {
+        return decode_icon_rgba(icon)
+    }
+    let name = if icon.ends_with(".png") || icon.ends_with(".svg") {
+        let n = icon.len - 4u64
+        icon[0..n].clone()
+    } else {
+        icon.clone()
+    }
+    for root in icon_roots(home) {
+        for theme in themes {
+            for sub in ICON_SUBDIRS {
+                if decode_icon_rgba("$root/$theme/$sub/$name.png") is .Some(px) { return .Some(px) }
+            }
+        }
+    }
+    for root in ["/usr/share/pixmaps", "$home/.local/share/pixmaps"] {
+        if decode_icon_rgba("$root/$name.png") is .Some(px) { return .Some(px) }
+    }
+    .None
+}
+
+fn decode_icon_rgba(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return .None }
+    let img = image.decode(bytes.view_of(), image.Caps.default()) catch {
+        image.Error.Malformed => return .None
+        image.Error.Unsupported => return .None
+        image.Error.PixelLimit { .. } => return .None
+    }
+    let resized = image.resample(img, 128u32, 128u32, image.Filter.Lanczos) catch {
+        image.Error.Malformed => return .None
+        image.Error.Unsupported => return .None
+        image.Error.PixelLimit { .. } => return .None
+    }
+    .Some(resized.pixels.clone())
+}
+
+fn win_app_rows() -> Vec<WinAppEntry> needs { X11Dock } {
+    let out: Vec<WinAppEntry> = []
+    let buf: [u8; 65536] = [0u8; 65536]
+    let n = X11Dock.bd_win_apps(mut buf)
+    if n <= 0 { return out }
+    let text = std.text.from_utf8_slice(buf[0..n.to_u64()]) catch { std.Malformed { .. } => return out }
+    for raw in text.lines() {
+        if parse_win_app_line(raw) is .Some(a) { out.push(a) }
+    }
+    out
+}
+
+fn win_find_row(rows: Vec<WinAppEntry>, spec: str) -> i64 {
+    let want = spec.trim().ascii_lower_str()
+    for i in 0..rows.len() {
+        if rows[i].stem.ascii_lower_str() == want { return i.to_i64() }
+    }
+    -1i64
+}
+
+fn win_entry_at(rows: Vec<WinAppEntry>, i: u64) -> DesktopEntry {
+    DesktopEntry {
+        stem: rows[i].stem.clone()
+        file_name: "${rows[i].stem}.lnk"
+        source_path: rows[i].exe.clone()
+        name: rows[i].name.clone()
+        icon: rows[i].icon_path.clone()
+        exec: rows[i].args.clone()
+        wm_class: rows[i].class_key.clone()
+        type_name: "Application"
+        terminal: false
+        no_display: false
+        hidden: false
+    }
+}
+
+fn pick_win_stem(stems: Vec<str>, keys: [str]) -> str {
+    for key in keys {
+        if stems.contains(key) { return key.clone() }
+    }
+    ""
+}
+
+/// First-run Windows pins: browser, File Explorer, terminal, and text editor.
+pub fn windows_default_pins(stems: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let browser = pick_win_stem(stems.clone(), ["msedge", "chrome", "firefox", "brave", "opera"])
+    if browser.len > 0u64 { out.push(browser) }
+    let filem = pick_win_stem(stems.clone(), ["explorer"])
+    if filem.len > 0u64 { out.push(filem) }
+    let term = pick_win_stem(stems.clone(), ["wt", "windowsterminal", "terminal", "cmd", "powershell", "pwsh"])
+    if term.len > 0u64 { out.push(term) }
+    let editor = pick_win_stem(stems.clone(), ["notepad", "wordpad", "code"])
+    if editor.len > 0u64 { out.push(editor) }
+    if out.len() == 0u64 {
+        let n = std.num.min(stems.len(), 4u64)
+        for i in 0..n { out.push(stems[i].clone()) }
+    }
+    out
+}
+
+fn ensure_windows_config(config_file: str, config_dir: str, rows: Vec<WinAppEntry>) needs { std.sys.Fs } {
+    if file_exists(config_file) { return }
+    let stems: Vec<str> = []
+    for i in 0..rows.len() { stems.push(rows[i].stem.clone()) }
+    let ids = windows_default_pins(stems)
+    let _ = std.sys.Fs.make_dir_all(config_dir) catch { std.sys.IoError { .. } => return }
+    let _ = std.sys.write_text(config_file, render_config(ids)) catch { std.sys.IoError { .. } => return }
+}
+
+fn finish_app(move e: DesktopEntry, home: str, themes: Vec<str>, pinned: bool) -> Option<DockApp> needs { std.sys.Fs } {
+    let aliases = app_aliases(e)
+    let tint = tint_index(e.name)
+    let rgba: Vec<u8> = []
+    if load_icon_rgba(e.icon, themes, home) is .Some(px) {
+        rgba = px
+    }
+    .Some(DockApp {
+        entry: e
+        aliases: aliases
+        icon: ui.ImageId.none()
+        rgba: rgba
+        tint: tint
+        windows: []
+        active: false
+        proc_running: false
+        pinned: pinned
+    })
+}
+
+fn load_entry_from_path(path: str, from_gtk: bool) -> Option<DesktopEntry> needs { std.sys.Fs } {
+    let text = read_text_opt(path)?
+    let stem = desktop_stem(path)
+    let e = parse_desktop(stem, text)
+    e.source_path = path.clone()
+    if from_gtk { e.file_name = desktop_file_name(path) }
+    if !launchable(e) { return .None }
+    .Some(e)
+}
+
+fn load_dock_app(dirs: Vec<str>, spec: str, home: str, themes: Vec<str>, pinned: bool) -> Option<DockApp> needs { std.sys.Fs } {
+    if spec.starts_with("/") {
+        if !file_exists(spec) { return .None }
+        let e = load_entry_from_path(spec, false)?
+        return finish_app(move e, home, themes, pinned)
+    }
+    match resolve_desktop(dirs, spec) {
+        .Some(path) => {
+            let e = load_entry_from_path(path, true)?
+            finish_app(move e, home, themes, pinned)
+        }
+        .None => .None
+    }
+}
+
+fn load_default_apps(dirs: Vec<str>, home: str, themes: Vec<str>) -> Vec<DockApp> needs { std.sys.Fs } {
+    let installed: Vec<str> = []
+    for c in default_candidates() {
+        if resolve_desktop(dirs, c) is .Some(_) { installed.push(c.clone()) }
+    }
+    let apps: Vec<DockApp> = []
+    for spec in default_pins(installed) {
+        if load_dock_app(dirs, spec, home, themes, true) is .Some(app) { apps.push(app.clone()) }
+    }
+    apps
+}
+
+/// Reads the pinned app list (creating defaults on first run) and loads icons and metadata.
+pub fn load_dock_apps() -> (Vec<DockApp>, str) needs { std.sys.Env, std.sys.Fs, X11Dock } {
+    if os_is_windows() {
+        let paths = dock_paths()
+        let rows = win_app_rows()
+        ensure_windows_config(paths.config_file.clone(), paths.config_dir.clone(), rows.clone())
+        let themes: Vec<str> = []
+        let text = read_text_opt(paths.config_file) ?? ""
+        let specs = parse_config(text)
+        let apps: Vec<DockApp> = []
+        for spec in specs {
+            let idx = win_find_row(rows.clone(), spec)
+            if idx >= 0i64 {
+                let e = win_entry_at(rows.clone(), idx.to_u64())
+                if finish_app(move e, paths.home.clone(), themes.clone(), true) is .Some(app) { apps.push(app) }
+            }
+        }
+        if apps.len() == 0u64 {
+            let stems: Vec<str> = []
+            for i in 0..rows.len() { stems.push(rows[i].stem.clone()) }
+            for spec in windows_default_pins(stems) {
+                let idx = win_find_row(rows.clone(), spec)
+                if idx >= 0i64 {
+                    let e = win_entry_at(rows.clone(), idx.to_u64())
+                    if finish_app(move e, paths.home.clone(), themes.clone(), true) is .Some(app) { apps.push(app) }
+                }
+            }
+        }
+        return (apps, paths.config_file.clone())
+    }
+    let paths = dock_paths()
+    let dirs = desktop_dirs(paths.home)
+    ensure_config(paths, dirs)
+    let themes = icon_themes(paths)
+    let text = read_text_opt(paths.config_file) ?? ""
+    let specs = parse_config(text)
+    let apps: Vec<DockApp> = []
+    for spec in specs {
+        if load_dock_app(dirs, spec, paths.home, themes, true) is .Some(app) { apps.push(app.clone()) }
+    }
+    if apps.len() == 0u64 {
+        for app in load_default_apps(dirs, paths.home, themes) { apps.push(app.clone()) }
+    }
+    (apps, paths.config_file.clone())
+}
+
+fn query_snapshot() -> X11Snapshot needs { X11Dock } {
+    let buf: [u8; 32768] = [0u8; 32768]
+    let n = X11Dock.bd_query(mut buf)
+    if n <= 0 { return X11Snapshot { active: 0u64, windows: [] } }
+    let text = std.text.from_utf8_slice(buf[0..n.to_u64()]) catch { std.Malformed { .. } => return X11Snapshot { active: 0u64, windows: [] } }
+    parse_snapshot(text)
+}
+
+fn query_proc_names() -> Vec<str> needs { X11Dock } {
+    let out: Vec<str> = []
+    let buf: [u8; 32768] = [0u8; 32768]
+    let n = X11Dock.bd_query_procs(mut buf)
+    if n <= 0 { return out }
+    let text = std.text.from_utf8_slice(buf[0..n.to_u64()]) catch { std.Malformed { .. } => return out }
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.len > 0u64 { out.push(line.clone()) }
+    }
+    out
+}
+
+fn apps_match_class(apps: Vec<DockApp>, cls: str) -> bool {
+    for i in 0..apps.len() {
+        if class_matches(cls, apps[i].aliases) { return true }
+    }
+    false
+}
+
+/// Prefers a strong match (desktop stem or StartupWMClass), then falls back to any alias.
+fn first_available_for_class(available: Vec<AvailApp>, cls: str) -> i64 {
+    for i in 0..available.len() {
+        if class_matches_one(cls, available[i].stem)
+            || (available[i].wm_class.len > 0u64 && class_matches_one(cls, available[i].wm_class)) {
+            return i.to_i64()
+        }
+    }
+    for i in 0..available.len() {
+        if class_matches(cls, available[i].aliases) { return i.to_i64() }
+    }
+    -1i64
+}
+
+fn generic_running_app(cls: str) -> DockApp {
+    let name = class_display_name(cls)
+    let low = cls.ascii_lower_str()
+    let aliases: Vec<str> = []
+    aliases.push(low.clone())
+    let e = DesktopEntry {
+        stem: low
+        file_name: ""
+        source_path: ""
+        name: name.clone()
+        icon: ""
+        exec: ""
+        wm_class: ""
+        type_name: "Application"
+        terminal: false
+        no_display: false
+        hidden: false
+    }
+    DockApp {
+        entry: e
+        aliases: aliases
+        icon: ui.ImageId.none()
+        rgba: []
+        tint: tint_index(name)
+        windows: []
+        active: false
+        proc_running: false
+        pinned: false
+    }
+}
+
+/// Refreshes each app's EWMH windows and active flag (plus `/proc` fallback on Wayland/XWayland),
+/// discovers unpinned running apps from their windows, and drops running-only apps once closed.
+/// Returns true only when something actually changed, so idle refreshes never redraw.
+pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland: bool) -> bool needs { X11Dock, std.sys.Env, std.sys.Fs } {
+    let snap = query_snapshot()
+    let procs: Vec<str> = []
+    if wayland { procs = query_proc_names() }
+    let changed = false
+
+    // Append unpinned running applications in first-seen order.
+    for w in 0..snap.windows.len() {
+        let cls = snap.windows[w].class.clone()
+        if is_ignored_class(cls) || apps_match_class(apps, cls) { continue }
+        let found = first_available_for_class(available, cls)
+        if found >= 0i64 && found.to_u64() < available.len() {
+            let src = available[found.to_u64()].source_path.clone()
+            if load_app_by_path(src) is .Some(app) {
+                apps.push(app.clone())
+                changed = true
+                continue
+            }
+        }
+        apps.push(generic_running_app(cls))
+        changed = true
+    }
+
+    for i in 0..apps.len() {
+        let nw: Vec<u64> = []
+        let na = false
+        for k in 0..snap.windows.len() {
+            if class_matches(snap.windows[k].class, apps[i].aliases) {
+                let wid = snap.windows[k].id
+                nw.push(wid)
+                if snap.active != 0u64 && wid == snap.active { na = true }
+            }
+        }
+        let np = if wayland && nw.is_empty() { proc_matches_any(procs, apps[i].aliases) } else { false }
+        if apps[i].windows != nw || apps[i].active != na || apps[i].proc_running != np {
+            changed = true
+            apps[i].windows = nw
+            apps[i].active = na
+            apps[i].proc_running = np
+        }
+    }
+
+    // Running-only apps are contiguous at the tail; remove them once they stop running.
+    let i = apps.len()
+    while i > 0u64 {
+        i -= 1u64
+        if !apps[i].pinned && apps[i].windows.len() == 0u64 && !apps[i].proc_running {
+            let _ = try { Option<DockApp>.Some(apps.remove(i)?) } catch { NotFound {} => Option<DockApp>.None }
+            changed = true
+        }
+    }
+    changed
+}
+
+pub fn raise_window(id: u64) needs { X11Dock } {
+    let _ = X11Dock.bd_raise(id)
+}
+
+pub fn focus_window(id: u64) needs { X11Dock } {
+    let _ = X11Dock.bd_focus(id)
+}
+
+pub fn minimize_window(id: u64) needs { X11Dock } {
+    let _ = X11Dock.bd_minimize(id)
+}
+
+pub fn close_window(id: u64) needs { X11Dock } {
+    let _ = X11Dock.bd_close(id)
+}
+
+/// Removes `stem` from the pinned-app config file.
+pub fn remove_config_entry(path: str, stem: str) needs { std.sys.Fs } {
+    let text = read_text_opt(path) ?? ""
+    let out = config_without(text, stem)
+    let _ = std.sys.write_text(path, out) catch { std.sys.IoError { .. } => return }
+}
+
+/// Collects launchable desktop applications not currently pinned (deduplicated by stem).
+pub fn load_available_apps(pinned_stems: Vec<str>) -> Vec<AvailApp> needs { std.sys.Env, std.sys.Fs, X11Dock } {
+    if os_is_windows() {
+        let rows = win_app_rows()
+        let out: Vec<AvailApp> = []
+        for i in 0..rows.len() {
+            let stem = rows[i].stem.clone()
+            if pinned_stems.contains(stem.clone()) { continue }
+            let aliases: Vec<str> = []
+            aliases.push(stem.clone())
+            if rows[i].class_key.len > 0u64 { aliases.push(rows[i].class_key.clone()) }
+            out.push(AvailApp {
+                stem: stem.clone()
+                name: rows[i].name.clone()
+                source_path: stem
+                aliases: aliases
+                wm_class: rows[i].class_key.clone()
+            })
+        }
+        return out
+    }
+    let paths = dock_paths()
+    let dirs = desktop_dirs(paths.home)
+    let out: Vec<AvailApp> = []
+    let seen: Vec<str> = []
+    for dir in dirs {
+        for fname in list_dir_names(dir) {
+            if !fname.ends_with(".desktop") { continue }
+            let stem = desktop_stem(fname)
+            if pinned_stems.contains(stem) || seen.contains(stem) { continue }
+            let path = "$dir/$fname"
+            let text = read_text_opt(path) ?? ""
+            if text.len == 0u64 { continue }
+            let e = parse_desktop(stem.clone(), text)
+            if !launchable(e) || e.terminal { continue }
+            seen.push(stem.clone())
+            out.push(AvailApp {
+                stem: stem
+                name: e.name.clone()
+                source_path: path
+                aliases: app_aliases(e)
+                wm_class: e.wm_class.clone()
+            })
+        }
+    }
+    out
+}
+
+/// Loads a new unpinned running app from an absolute `.desktop` path (icon included).
+pub fn load_app_by_path(path: str) -> Option<DockApp> needs { std.sys.Env, std.sys.Fs, X11Dock } {
+    load_app_from_path(path, false)
+}
+
+/// Loads a newly pinned app from an absolute `.desktop` path (icon included).
+pub fn load_pinned_app_by_path(path: str) -> Option<DockApp> needs { std.sys.Env, std.sys.Fs, X11Dock } {
+    load_app_from_path(path, true)
+}
+
+fn load_app_from_path(path: str, pinned: bool) -> Option<DockApp> needs { std.sys.Env, std.sys.Fs, X11Dock } {
+    if os_is_windows() {
+        let rows = win_app_rows()
+        let idx = win_find_row(rows.clone(), path)
+        if idx < 0i64 { return .None }
+        let paths = dock_paths()
+        let themes: Vec<str> = []
+        let e = win_entry_at(rows, idx.to_u64())
+        return finish_app(move e, paths.home, themes, pinned)
+    }
+    if !path.starts_with("/") || !file_exists(path) { return .None }
+    let paths = dock_paths()
+    let themes = icon_themes(paths)
+    let e = load_entry_from_path(path, false)?
+    finish_app(move e, paths.home, themes, pinned)
+}
