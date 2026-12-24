@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0] - 2026-12-24
+
+### Added
+
+- Right-click **Pin** action for running-but-unpinned apps: pinning appends the app to `apps.conf`, moves it into the pinned section immediately, closes the action strip, and persists across restarts. The action strip shows **Pin** for running-only apps and **Unpin** for pinned apps.
+- Unit coverage for platform-aware pin config entries (Windows stems vs Linux `.desktop` paths).
+
 ## [1.0.1] - 2026-12-24
 
 ### Added

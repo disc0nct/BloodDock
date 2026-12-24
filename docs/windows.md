@@ -29,7 +29,7 @@ Or build the portable package:
 powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1
 ```
 
-This produces `dist\BloodDock-1.0.1-windows-x64.zip`. Extract it and run:
+This produces `dist\BloodDock-1.1.0-windows-x64.zip`. Extract it and run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1

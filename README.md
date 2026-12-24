@@ -53,7 +53,7 @@ Or run from source:
 | Left click | Launch, focus, or minimize the active app |
 | Hover | Smooth bell-curve zoom |
 | Middle click | New window/instance |
-| Right click | Action strip: Open, New, Close, Unpin, Settings, Quit, Back |
+| Right click | Action strip: Open, New, Close, Pin (running apps) / Unpin (pinned apps), Settings, Quit, Back |
 | Right click → Settings | Tabbed Preferences with live dock preview |
 | Preferences → Behavior | Motion style/duration, auto-hide timing, workspace filter, start at login, update checks/install |
 

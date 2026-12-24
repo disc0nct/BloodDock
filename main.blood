@@ -22,6 +22,7 @@ enum Msg {
     CloseApp(u64)
     Menu(u64)
     MenuBack
+    Pin(u64)
     Remove(u64)
     AddApp(u64)
     Quit
@@ -66,6 +67,7 @@ enum Pending {
     Click(u64)
     New(u64)
     CloseApp(u64)
+    Pin(u64)
     Remove(u64)
     AddApp(u64)
 }
@@ -147,6 +149,7 @@ struct State {
 
 fn changes_apps(action: Pending) -> bool {
     match action {
+        Pending.Pin(_) => true
         Pending.AddApp(_) => true
         Pending.Remove(_) => true
         _ => false
@@ -507,6 +510,7 @@ fn draw_menu(s: State, mut v: ui.View<Msg>) {
     let mi = s.menu_app.to_u64()
     let can_launch = s.apps[mi].entry.source_path.len > 0u64
     let is_pinned = s.apps[mi].pinned
+    let can_pin = !is_pinned && can_launch && s.apps[mi].entry.stem.len > 0u64
     let btn = v.style(ui.Style {
         bg: .Some(ui.Color.srgb(255, 255, 255, 0.08))
         hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.17))
@@ -526,6 +530,8 @@ fn draw_menu(s: State, mut v: ui.View<Msg>) {
             v.button_box("m_close", "Close", .Fixed { pt: 112.0 }, .Hug, btn, Msg.CloseApp(mi))
             if is_pinned {
                 v.button_box("m_unpin", "Unpin", .Fixed { pt: 112.0 }, .Hug, btn, Msg.Remove(mi))
+            } else if can_pin {
+                v.button_box("m_pin", "Pin", .Fixed { pt: 112.0 }, .Hug, btn, Msg.Pin(mi))
             }
             v.button_box("m_settings", "Settings", .Fixed { pt: 112.0 }, .Hug, btn, Msg.OpenSettings)
             v.button_box("m_quit", "Quit", .Fixed { pt: 112.0 }, .Hug, btn, Msg.Quit)
@@ -540,6 +546,8 @@ fn draw_menu(s: State, mut v: ui.View<Msg>) {
             v.button_styled("m_close", "Close", btn, Msg.CloseApp(mi))
             if is_pinned {
                 v.button_styled("m_unpin", "Unpin", btn, Msg.Remove(mi))
+            } else if can_pin {
+                v.button_styled("m_pin", "Pin", btn, Msg.Pin(mi))
             }
             v.button_styled("m_settings", "Settings", btn, Msg.OpenSettings)
             v.button_styled("m_quit", "Quit", btn, Msg.Quit)
@@ -875,6 +883,7 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         Msg.Click(i) => { s.pending = Pending.Click(i); s.menu_app = -1i64 }
         Msg.New(i) => { s.pending = Pending.New(i); s.menu_app = -1i64 }
         Msg.CloseApp(i) => { s.pending = Pending.CloseApp(i); s.menu_app = -1i64 }
+        Msg.Pin(i) => { s.pending = Pending.Pin(i); s.menu_app = -1i64 }
         Msg.Remove(i) => { s.pending = Pending.Remove(i); s.menu_app = -1i64 }
         Msg.AddApp(j) => { s.pending = Pending.AddApp(j) }
         Msg.Quit => cmds.quit()
@@ -983,6 +992,28 @@ fn apply_action(mut s: State, action: Pending) needs { std.sys.Process, std.sys.
             if i < s.apps.len() {
                 let wins = s.apps[i].windows.clone()
                 for wid in wins { close_window(wid) }
+            }
+        }
+        Pending.Pin(i) => {
+            if i < s.apps.len() && !s.apps[i].pinned {
+                let stem = s.apps[i].entry.stem.clone()
+                let spec = pin_config_spec(stem.clone(), s.apps[i].entry.source_path.clone(), os_is_windows())
+                if spec.len > 0u64 {
+                    append_config_entry(s.config_file, spec)
+                    let app = s.apps[i].clone()
+                    app.pinned = true
+                    let next: Vec<DockApp> = []
+                    for k in 0..s.apps.len() {
+                        if s.apps[k].pinned { next.push(s.apps[k].clone()) }
+                    }
+                    next.push(app.clone())
+                    for k in 0..s.apps.len() {
+                        if !s.apps[k].pinned && s.apps[k].entry.stem != app.entry.stem {
+                            next.push(s.apps[k].clone())
+                        }
+                    }
+                    s.apps = next
+                }
             }
         }
         Pending.Remove(i) => {

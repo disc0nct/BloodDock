@@ -28,6 +28,7 @@ Right-clicking an app replaces the dock content with a compact action strip:
 - **Open** — launch, focus, or minimize depending on current state
 - **New** — launch another instance or window
 - **Close** — request EWMH close for the app's windows
+- **Pin** — keep a running-only app in `apps.conf` and move it into the pinned section (shown for unpinned running apps)
 - **Unpin** — remove a pinned app from `apps.conf` (shown for pinned apps)
 - **Settings** — open Preferences
 - **Quit** — exit BloodDock

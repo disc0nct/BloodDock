@@ -22,7 +22,7 @@ xfce4-terminal
 org.xfce.mousepad
 ```
 
-On first run, BloodDock picks one installed app from each of four categories: web browser, file manager, terminal, and default text editor. Running-only applications appear automatically without being listed here; right-click → **Unpin** removes a pinned app, and **Preferences → Pinned Applications** can add discovered apps.
+On first run, BloodDock picks one installed app from each of four categories: web browser, file manager, terminal, and default text editor. Running-only applications appear automatically without being listed here; right-click → **Pin** adds a running app to `apps.conf`, right-click → **Unpin** removes a pinned app, and **Preferences → Pinned Applications** can add discovered apps.
 
 ## settings.conf
 

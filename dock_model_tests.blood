@@ -159,6 +159,14 @@ test "fallback initials, tint, and config removal" {
     assert config_without("firefox.desktop\n", "firefox") == ""
 }
 
+test "pin config entries use stems on Windows and desktop paths on Linux" {
+    assert pin_config_spec("firefox", "C:/Apps/firefox.exe", true) == "firefox"
+    assert pin_config_spec(" wt ", "C:/Apps/wt.exe", true) == "wt"
+    assert pin_config_spec("firefox", "/usr/share/applications/firefox.desktop", false) == "/usr/share/applications/firefox.desktop"
+    assert pin_config_spec("firefox", "firefox", false) == "firefox"
+    assert pin_config_spec("", "", false) == ""
+}
+
 test "launch commands detach through gio and fall back to gtk-launch" {
     let e = parse_desktop("firefox", "[Desktop Entry]\nName=Firefox\nIcon=firefox\nExec=firefox %u\n")
     let e2 = DesktopEntry {

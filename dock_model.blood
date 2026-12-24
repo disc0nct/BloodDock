@@ -459,6 +459,16 @@ pub fn config_without(text: str, stem: str) -> str {
     out
 }
 
+/// Config entry to persist when pinning an app from the dock or Preferences.
+/// Windows matches entries by executable stem; Linux keeps a `.desktop` path when available.
+pub fn pin_config_spec(stem: str, source_path: str, windows: bool) -> str {
+    let s = stem.trim()
+    if windows { return s.clone() }
+    let p = source_path.trim()
+    if p.starts_with("/") && p.ends_with(".desktop") { return p.clone() }
+    s.clone()
+}
+
 /// Parses a hexadecimal window id (with or without `0x`) into an integer; 0 on malformed input.
 pub fn parse_hex_u64(s: str) -> u64 {
     let t = s.trim().ascii_lower_str()

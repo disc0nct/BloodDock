@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.1.0" date="2026-12-24">
+      <description>
+        <p>Right-click Pin action for running unpinned apps; persisted to apps.conf and moved into the pinned section.</p>
+      </description>
+    </release>
     <release version="1.0.1" date="2026-12-24">
       <description>
         <p>Windows 11 preview fixes: right-click and middle-click input, high-resolution app icons, Windows Terminal and Notepad icon resolution, and portable installer reinstall behavior.</p>

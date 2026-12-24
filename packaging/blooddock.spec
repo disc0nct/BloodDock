@@ -1,5 +1,5 @@
 Name:           blooddock
-Version:        1.0.1
+Version:        1.1.0
 Release:        1
 Summary:        Sleek application dock built in Blood
 License:        MIT
@@ -71,6 +71,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
+* Thu Dec 24 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.1.0-1
+- Add right-click Pin for running unpinned apps, persisted to apps.conf.
+
 * Thu Dec 24 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.0.1-1
 - Windows preview fixes: right/middle click input, high-resolution icons, Windows Terminal/Notepad icon resolution, and installer reinstall behavior.
 
