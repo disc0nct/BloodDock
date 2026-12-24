@@ -29,14 +29,14 @@
 
 ## Install
 
-Grab the latest package from [Releases](https://github.com/disc0nct/BloodDock/releases):
+Grab the latest package from [Releases](https://github.com/disc0nct/BloodDock/releases). Linux packages come from Linux build releases; Windows preview builds ship the portable ZIP described in [docs/windows.md](docs/windows.md).
 
 ```sh
 # Debian / Ubuntu / Linux Mint
-sudo apt install ./blooddock_1.0.0_amd64.deb
+sudo apt install ./blooddock_*_amd64.deb
 
 # Fedora / RHEL / openSUSE
-sudo dnf install ./blooddock-1.0.0-1.x86_64.rpm
+sudo dnf install ./blooddock-*.x86_64.rpm
 ```
 
 Or run from source:

@@ -1,8 +1,8 @@
 # Build BloodDock for native Windows 11 and package a portable ZIP.
-# Run from PowerShell 7 in the repository root:
-#   pwsh -File .\packaging\build-windows.ps1
+# Run from PowerShell 7 or Windows PowerShell 5.1 in the repository root:
+#   powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = "1.0.1",
     [string]$Blood = "blood",
     [string]$Dist = "dist"
 )

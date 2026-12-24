@@ -9,6 +9,8 @@
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
+#include <commctrl.h>
+#include <commoncontrols.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -45,6 +47,7 @@ typedef struct {
     wchar_t stem[96];
     wchar_t name[192];
     wchar_t exe[1024];
+    wchar_t icon_exe[1024];
     wchar_t args[1024];
     char class_key[96];
     char icon_png[1024];
@@ -128,6 +131,37 @@ static int config_dir_w(wchar_t *out, size_t cap) {
     }
     StringCchCopyW(out, cap, L"C:\\BloodDock");
     return 0;
+}
+
+// Finds an executable inside an installed Appx/MSIX package (for example the real
+// WindowsTerminal.exe behind the wt.exe execution alias) so its icon can be extracted.
+static int resolve_package_exe_w(const wchar_t *package_prefix, const wchar_t *rel_exe,
+                                 wchar_t *out, size_t cap) {
+    if (!package_prefix || !rel_exe || !out || cap == 0u) return 0;
+    out[0] = L'\0';
+    const wchar_t *sub = L"Software\\Classes\\Local Settings\\Software\\Microsoft\\"
+                         L"Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
+    HKEY h = NULL;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, sub, 0u, KEY_READ, &h) != ERROR_SUCCESS) return 0;
+    size_t prefix_len = wcslen(package_prefix);
+    int found = 0;
+    for (DWORD i = 0u; ; i++) {
+        wchar_t name[512];
+        DWORD nlen = (DWORD)(sizeof(name) / sizeof(name[0]));
+        if (RegEnumKeyExW(h, i, name, &nlen, NULL, NULL, NULL, NULL) != ERROR_SUCCESS) break;
+        if (_wcsnicmp(name, package_prefix, prefix_len) != 0) continue;
+        wchar_t root[1024];
+        DWORD rsize = (DWORD)sizeof(root);
+        if (RegGetValueW(h, name, L"PackageRootFolder", RRF_RT_REG_SZ, NULL, root, &rsize) != ERROR_SUCCESS) continue;
+        wchar_t exe[1400];
+        StringCchPrintfW(exe, 1400u, L"%ls\\%ls", root, rel_exe);
+        if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) continue;
+        w_copy(out, cap, exe);
+        found = 1;
+        break;
+    }
+    RegCloseKey(h);
+    return found;
 }
 
 static float win_scale(HWND hwnd) {
@@ -654,6 +688,22 @@ static int save_hicon_png(HICON icon, const wchar_t *path) {
     return ok;
 }
 
+static int png_width_w(const wchar_t *path) {
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    unsigned char hdr[24];
+    DWORD n = 0u;
+    BOOL ok = ReadFile(f, hdr, (DWORD)sizeof hdr, &n, NULL);
+    CloseHandle(f);
+    if (!ok || n < 24u) return 0;
+    static const unsigned char sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+    if (memcmp(hdr, sig, 8u) != 0) return 0;
+    return (hdr[16] << 24) | (hdr[17] << 16) | (hdr[18] << 8) | hdr[19];
+}
+
+// Saves a high-resolution shell icon when available. The UI uploads 128x128 textures,
+// so older 32x32 caches are regenerated rather than reused.
 static int extract_icon_png_w(const wchar_t *source, const wchar_t *icon_dir,
                               const char *stem, char *out_utf8, size_t out_cap) {
     if (out_utf8 && out_cap > 0u) out_utf8[0] = '\0';
@@ -671,14 +721,29 @@ static int extract_icon_png_w(const wchar_t *source, const wchar_t *icon_dir,
     u8_to_w(stem_s, dir_w, 1024u);
     wchar_t png_path[1200];
     StringCchPrintfW(png_path, 1200u, L"%ls\\%ls.png", icon_dir, dir_w);
-    if (GetFileAttributesW(png_path) == INVALID_FILE_ATTRIBUTES) {
+    if (png_width_w(png_path) < 128) {
+        int saved = 0;
         SHFILEINFOW sfi;
         memset(&sfi, 0, sizeof sfi);
-        DWORD_PTR r = SHGetFileInfoW(source, 0u, &sfi, sizeof sfi,
-                                     SHGFI_ICON | SHGFI_LARGEICON);
-        if (r && sfi.hIcon) {
-            save_hicon_png(sfi.hIcon, png_path);
-            DestroyIcon(sfi.hIcon);
+        if (SHGetFileInfoW(source, 0u, &sfi, sizeof sfi, SHGFI_SYSICONINDEX)) {
+            IImageList *iml = NULL;
+            if (SUCCEEDED(SHGetImageList(SHIL_JUMBO, &IID_IImageList, (void **)&iml)) && iml) {
+                HICON jicon = NULL;
+                if (SUCCEEDED(iml->lpVtbl->GetIcon(iml, sfi.iIcon, ILD_TRANSPARENT, &jicon)) && jicon) {
+                    saved = save_hicon_png(jicon, png_path);
+                    DestroyIcon(jicon);
+                }
+                iml->lpVtbl->Release(iml);
+            }
+        }
+        if (!saved) {
+            memset(&sfi, 0, sizeof sfi);
+            DWORD_PTR r = SHGetFileInfoW(source, 0u, &sfi, sizeof sfi,
+                                         SHGFI_ICON | SHGFI_LARGEICON);
+            if (r && sfi.hIcon) {
+                save_hicon_png(sfi.hIcon, png_path);
+                DestroyIcon(sfi.hIcon);
+            }
         }
     }
     if (GetFileAttributesW(png_path) == INVALID_FILE_ATTRIBUTES) return 0;
@@ -755,6 +820,7 @@ static int add_win_app(WinApp *apps, int *count, const wchar_t *exe, const wchar
     WinApp *a = &apps[*count];
     memset(a, 0, sizeof *a);
     w_copy(a->exe, 1024u, exe);
+    w_copy(a->icon_exe, 1024u, exe);
     w_copy(a->args, 1024u, args ? args : L"");
     w_copy(a->name, 192u, name && name[0] ? name : L"Application");
     if (!a->name[0]) {
@@ -908,7 +974,18 @@ static void discover_win_apps(WinApp *apps, int *count, const wchar_t *icon_dir)
     if (local[0]) StringCchPrintfW(wt, 1200u, L"%ls\\Microsoft\\WindowsApps\\wt.exe", local);
     else wt[0] = L'\0';
     if (wt[0] && GetFileAttributesW(wt) != INVALID_FILE_ATTRIBUTES) {
-        add_win_app(apps, count, wt, L"", L"Windows Terminal");
+        int before = *count;
+        if (add_win_app(apps, count, wt, L"", L"Windows Terminal")) {
+            WinApp *a = &apps[before];
+            wchar_t real_exe[1400];
+            if (resolve_package_exe_w(L"Microsoft.WindowsTerminal_", L"WindowsTerminal.exe",
+                                      real_exe, 1400u)) {
+                w_copy(a->icon_exe, 1024u, real_exe);
+                make_class_key(real_exe, a->class_key, sizeof a->class_key);
+            } else {
+                StringCchCopyA(a->class_key, sizeof a->class_key, "windowsterminal");
+            }
+        }
     } else {
         wchar_t cmd[1200];
         StringCchPrintfW(cmd, 1200u, L"%ls\\System32\\cmd.exe", win_dir);
@@ -918,6 +995,14 @@ static void discover_win_apps(WinApp *apps, int *count, const wchar_t *icon_dir)
     wchar_t notepad[1200];
     StringCchPrintfW(notepad, 1200u, L"%ls\\System32\\notepad.exe", win_dir);
     add_known_app(apps, count, notepad, L"", L"Notepad");
+    {
+        wchar_t notepad_pkg[1400];
+        if (resolve_package_exe_w(L"Microsoft.WindowsNotepad_", L"Notepad\\Notepad.exe",
+                                  notepad_pkg, 1400u)) {
+            int ni = find_app_by_exe(apps, *count, notepad);
+            if (ni >= 0) w_copy(apps[ni].icon_exe, 1024u, notepad_pkg);
+        }
+    }
 
     wchar_t ud[1024], cd[1024];
     DWORD un = GetEnvironmentVariableW(L"APPDATA", ud, 1024u);
@@ -962,7 +1047,8 @@ int bd_win_apps(unsigned char *out, size_t cap) {
         sanitize_utf8(exe);
         sanitize_utf8(args);
         if (args[0] == '\0') StringCchCopyA(args, sizeof args, "-");
-        extract_icon_png_w(apps[i].exe, icon_dir, stem, icon, sizeof icon);
+        const wchar_t *icon_source = apps[i].icon_exe[0] ? apps[i].icon_exe : apps[i].exe;
+        extract_icon_png_w(icon_source, icon_dir, stem, icon, sizeof icon);
         sanitize_utf8(icon);
         if (icon[0] == '\0') StringCchCopyA(icon, sizeof icon, "-");
         bb_append_utf8(&bb, stem);

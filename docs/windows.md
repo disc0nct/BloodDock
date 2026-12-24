@@ -1,12 +1,12 @@
 # Windows 11
 
-BloodDock has a native Windows backend (`native/dock_win.c`) using Win32 APIs and the vendored Blood `ui` Windows host (DirectComposition/D3D12/DirectWrite). This port is in preview and needs verification on a real Windows 11 machine.
+BloodDock has a native Windows backend (`native/dock_win.c`) using Win32 APIs and the vendored Blood `ui` Windows host (DirectComposition/D3D12/DirectWrite). The Windows port is in preview; the core dock flow has been verified on Windows 11 x64 (build 10.0.26100).
 
 ## Requirements
 
 - Windows 11 x64
-- [Blood](https://github.com/anomalyco/blood) Windows toolchain (PowerShell 7, Clang 16+, `lld-link`, MSVC C++ Build Tools with the Desktop C++ workload, and the Windows 10/11 SDK)
-- Run commands from PowerShell 7 in the repository root
+- [Blood](https://github.com/anomalyco/blood) Windows toolchain (Clang 16+, `lld-link`, MSVC C++ Build Tools with the Desktop C++ workload, and the Windows 10/11 SDK). Blood's own bootstrap needs PowerShell 7; the BloodDock build and install scripts run in PowerShell 7 or Windows PowerShell 5.1.
+- Run commands in the repository root
 
 If Blood is not installed yet, follow the Windows bootstrap instructions in the Blood repository (`docs/windows-bootstrap.md`), then verify:
 
@@ -26,13 +26,13 @@ blood build blooddock.main -o BloodDock.exe --release
 Or build the portable package:
 
 ```powershell
-pwsh -File .\packaging\build-windows.ps1
+powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1
 ```
 
-This produces `dist\BloodDock-1.0.0-windows-x64.zip`. Extract it and run:
+This produces `dist\BloodDock-1.0.1-windows-x64.zip`. Extract it and run:
 
 ```powershell
-pwsh -ExecutionPolicy Bypass -File .\install-windows.ps1
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 ```
 
 The installer copies the app to `%LOCALAPPDATA%\Programs\BloodDock` and creates a Start Menu shortcut. Use `-Uninstall` to remove them.
@@ -43,8 +43,8 @@ The installer copies the app to `%LOCALAPPDATA%\Programs\BloodDock` and creates 
 - **Icons cache:** `%APPDATA%\blooddock\icons\*.png`
 - **Start at login:** writes `BloodDock.cmd` under
   `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`
-- **Apps:** discovers Start Menu `.lnk` shortcuts and builtin File Explorer, browser, terminal, and Notepad entries. Icons are extracted from executables and cached as PNG.
-- **Windows:** the dock is a topmost tool window with a rounded window region; placement, auto-hide, intelligent auto-hide, magnification, animations, themes/styles, and Preferences work the same way as Linux.
+- **Apps:** discovers Start Menu `.lnk` shortcuts and builtin File Explorer, browser, terminal, and Notepad entries. Icons are extracted from 256 px shell icons and cached as PNG under `%APPDATA%\blooddock\icons`. Windows Terminal and Notepad resolve their packaged icons while still launching through their normal aliases.
+- **Windows:** the dock is a topmost tool window with a rounded window region; placement, auto-hide, intelligent auto-hide, magnification, animations, themes/styles, and Preferences work the same way as Linux. Left, middle, and right mouse buttons are forwarded by the Windows UI host; right-click opens the action strip and middle-click opens a new instance.
 
 ## Preview limitations
 

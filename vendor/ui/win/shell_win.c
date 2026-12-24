@@ -56,6 +56,11 @@
 #define EV_MENU           9u
 #define EV_QUIT           10u
 
+// EV_DOWN/EV_UP `mods` bits 16..17 carry the pointer button: 0 Left, 1 Right, 2 Middle.
+// Must match BUTTON_SHIFT/BUTTON_MASK in vendor/ui/window/core.blood.
+#define WIN_BUTTON_RIGHT  (1u << 16u)
+#define WIN_BUTTON_MIDDLE (2u << 16u)
+
 _Static_assert(EV_TICK == UI_INBOX_EV_TICK, "EV_TICK must match UI_INBOX_EV_TICK");
 _Static_assert(EV_RESIZE == UI_INBOX_EV_RESIZE, "EV_RESIZE must match UI_INBOX_EV_RESIZE");
 _Static_assert(EV_MOVE == UI_INBOX_EV_MOVE, "EV_MOVE must match UI_INBOX_EV_MOVE");
@@ -1001,6 +1006,19 @@ static inline LRESULT def_window_proc_unborrowed(
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+static void push_pointer_button_shell(WinShell *s, uint32_t kind, LPARAM lp, uint32_t button_bits) {
+    float es = effective_scale(s);
+    double x_pt = (double)win_lparam_x(lp) / (double)es;
+    double y_pt = (double)win_lparam_y(lp) / (double)es;
+    (void)push_event_shell(s, (HostEvent){
+        .kind = kind,
+        .mods = win_current_mods() | button_bits,
+        .a = clamp_fp16(x_pt),
+        .b = clamp_fp16(y_pt),
+        .t_ns = mono_ns(),
+    });
+}
+
 static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     UiHostBorrow wb __attribute__((cleanup(ui_host_borrow_end))) = { &g_shells, 0uLL, NULL };
     if (msg == WM_NCCREATE) {
@@ -1228,34 +1246,23 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             s->mouse_tracked = false;
             return 0;
 
-        // Primary button only until the host event wire carries button identity (matches macOS/X11/Wayland).
-        case WM_LBUTTONDOWN: {
+        case WM_LBUTTONDOWN:
+        case WM_RBUTTONDOWN:
+        case WM_MBUTTONDOWN: {
+            uint32_t button_bits = msg == WM_RBUTTONDOWN ? WIN_BUTTON_RIGHT
+                                 : msg == WM_MBUTTONDOWN ? WIN_BUTTON_MIDDLE : 0u;
             SetCapture(hwnd);
-            float es = effective_scale(s);
-            double x_pt = (double)win_lparam_x(lp) / (double)es;
-            double y_pt = (double)win_lparam_y(lp) / (double)es;
-            (void)push_event_shell(s, (HostEvent){
-                .kind = EV_DOWN,
-                .mods = win_current_mods(),
-                .a = clamp_fp16(x_pt),
-                .b = clamp_fp16(y_pt),
-                .t_ns = mono_ns(),
-            });
+            push_pointer_button_shell(s, EV_DOWN, lp, button_bits);
             return 0;
         }
 
-        case WM_LBUTTONUP: {
+        case WM_LBUTTONUP:
+        case WM_RBUTTONUP:
+        case WM_MBUTTONUP: {
+            uint32_t button_bits = msg == WM_RBUTTONUP ? WIN_BUTTON_RIGHT
+                                 : msg == WM_MBUTTONUP ? WIN_BUTTON_MIDDLE : 0u;
             if (GetCapture() == hwnd) ReleaseCapture();
-            float es = effective_scale(s);
-            double x_pt = (double)win_lparam_x(lp) / (double)es;
-            double y_pt = (double)win_lparam_y(lp) / (double)es;
-            (void)push_event_shell(s, (HostEvent){
-                .kind = EV_UP,
-                .mods = win_current_mods(),
-                .a = clamp_fp16(x_pt),
-                .b = clamp_fp16(y_pt),
-                .t_ns = mono_ns(),
-            });
+            push_pointer_button_shell(s, EV_UP, lp, button_bits);
             return 0;
         }
 

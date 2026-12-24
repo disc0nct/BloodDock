@@ -1,6 +1,6 @@
 # Install BloodDock from an extracted Windows ZIP into the current user's profile.
 # Usage (from the extracted folder):
-#   pwsh -ExecutionPolicy Bypass -File .\install-windows.ps1
+#   powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 param(
     [string]$Source = $PSScriptRoot,
     [switch]$Uninstall
@@ -21,7 +21,7 @@ if ($Uninstall) {
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 $exe = Join-Path $Source "BloodDock.exe"
 if (-not (Test-Path $exe)) {
-    $exe = Join-Path $Source "BloodDock-1.0.0-windows-x64\BloodDock.exe"
+    $exe = Join-Path $Source "BloodDock-1.0.1-windows-x64\BloodDock.exe"
 }
 if (-not (Test-Path $exe)) {
     Write-Error "BloodDock.exe not found beside this script. Extract the release ZIP first."
@@ -32,7 +32,9 @@ Copy-Item $exe (Join-Path $dest "BloodDock.exe") -Force
 foreach ($d in @("assets", "docs")) {
     $src = Join-Path $srcDir $d
     if (Test-Path $src) {
-        Copy-Item -Recurse $src (Join-Path $dest $d) -Force
+        $target = Join-Path $dest $d
+        if (Test-Path $target) { Remove-Item -Recurse -Force $target }
+        Copy-Item -Recurse $src $target -Force
     }
 }
 foreach ($f in @("README.md", "CHANGELOG.md", "LICENSE")) {

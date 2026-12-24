@@ -96,11 +96,14 @@ Packaging needs `dpkg-deb` and `rpmbuild`; `patchelf` is optional but recommende
 
 Before publishing:
 
-- verify `dist/SHA256SUMS`
+- update `CHANGELOG.md` and bump the version in `package.blood`, `dock_runtime.blood`, packaging metadata, and versioned docs
+- verify `dist/SHA256SUMS` (or the Windows ZIP checksum when only Windows was built)
 - extract both packages and confirm binary hash, `$ORIGIN` runpath, docs, icons, desktop entry, and wrapper layout
-- smoke-test the extracted wrapper
+- only build Linux packages when `dpkg-deb` and `rpmbuild` are available; otherwise say plainly in the release notes that last Linux packages remain on their earlier release
+- smoke-test the extracted wrapper or the Windows dock flow
 - confirm no legacy/third-party brand references in source, history, docs, packages, or release notes
 - keep the public commit history clean and conventional
+- commit, tag `v<version>`, push `main` and the tag, and publish a GitHub release with the built artifacts
 
 ## Code style
 

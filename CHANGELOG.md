@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.1] - 2026-12-24
+
+### Added
+
+- Windows builds now ship as `BloodDock-1.0.1-windows-x64.zip` and target the Blood `v0.0.22` toolchain with the updated package lock.
+- Windows app icons are extracted from 256 px shell icon lists (with a 32 px fallback); old 32 px caches are regenerated automatically, and Windows Terminal/Notepad use their packaged icons.
+
+### Fixed
+
+- Windows right-click and middle-click now reach the dock: the vendored Windows UI host encodes Left/Right/Middle buttons in pointer events instead of forwarding only the left button.
+- Windows Terminal no longer appears twice (a pinned entry with a generic alias icon plus an unpinned `windowsterminal` placeholder); its running-window class matches the pinned entry.
+- The Windows portable installer replaces `assets` and `docs` on reinstall instead of nesting duplicate folders, and its scripts run in PowerShell 7 or Windows PowerShell 5.1.
+
 ## [1.0.0] - 2026-12-24
 
 ### Added

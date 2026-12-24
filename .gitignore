@@ -1,5 +1,6 @@
 .blood/
 dist/
+.windows-build/
 *.exe
 *.dll
 *.pdb

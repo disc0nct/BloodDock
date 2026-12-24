@@ -6,7 +6,7 @@ BloodDock targets Linux desktops running an X11 session or XWayland, with an EWM
 
 ## Install a release package
 
-Download the latest `.deb`, `.rpm`, and `SHA256SUMS` from [GitHub Releases](https://github.com/disc0nct/BloodDock/releases).
+Download the latest Linux `.deb`, `.rpm`, and `SHA256SUMS` from [GitHub Releases](https://github.com/disc0nct/BloodDock/releases). Linux packages come from Linux build releases; Windows preview releases ship the portable ZIP described under [Windows 11](#windows-11).
 
 Verify checksums:
 
@@ -17,13 +17,13 @@ sha256sum -c SHA256SUMS
 ### Debian, Ubuntu, Linux Mint
 
 ```sh
-sudo apt install ./blooddock_1.0.0_amd64.deb
+sudo apt install ./blooddock_*_amd64.deb
 ```
 
 ### Fedora, RHEL, openSUSE
 
 ```sh
-sudo dnf install ./blooddock-1.0.0-1.x86_64.rpm
+sudo dnf install ./blooddock-*.x86_64.rpm
 ```
 
 Packages install:
@@ -120,4 +120,4 @@ Artifacts are written to `dist/`:
 - `blooddock-<version>-<release>.x86_64.rpm`
 - `SHA256SUMS`
 
-`VERSION` and `RELEASE` environment variables override the defaults (`1.0.0` and `1`). `BLOODDOCK_BIN` overrides the release binary path and `WGPU_LIB` overrides the bundled `libwgpu_native.so`.
+`VERSION` and `RELEASE` environment variables override the defaults (`1.0.1` and `1`). `BLOODDOCK_BIN` overrides the release binary path and `WGPU_LIB` overrides the bundled `libwgpu_native.so`.
