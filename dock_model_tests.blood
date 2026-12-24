@@ -1,0 +1,380 @@
+namespace blooddock
+
+test "desktop ids and file names" {
+    assert file_name("/usr/share/applications/firefox.desktop") == "firefox.desktop"
+    assert file_name("thunar") == "thunar"
+    assert desktop_file_name("/usr/share/applications/firefox.desktop") == "firefox.desktop"
+    assert desktop_file_name("firefox") == "firefox.desktop"
+    assert desktop_stem("/usr/share/applications/org.xfce.thunar.desktop") == "org.xfce.thunar"
+    assert desktop_stem("firefox") == "firefox"
+}
+
+test "parse desktop entry ignores localized names and action sections" {
+    let text = "# comment\n[Desktop Entry]\nType=Application\nName=Firefox Web Browser\nName[de]=Firefox\nGenericName=Web Browser\nExec=firefox %u\nIcon=firefox\nTerminal=false\nStartupWMClass=firefox\n\n[Desktop Action new-window]\nName=Open a New Window\nExec=firefox -new-window\nIcon=firefox\n"
+    let e = parse_desktop("firefox", text)
+    assert e.stem == "firefox"
+    assert e.name == "Firefox Web Browser"
+    assert e.icon == "firefox"
+    assert e.exec == "firefox %u"
+    assert e.wm_class == "firefox"
+    assert e.type_name == "Application"
+    assert !e.terminal && !e.no_display && !e.hidden
+    assert launchable(e)
+}
+
+test "hidden entries are not launchable" {
+    let e = parse_desktop("hiddenapp", "[Desktop Entry]\nName=Hidden\nIcon=hidden\nNoDisplay=true\nExec=hidden --flag\n")
+    assert e.no_display
+    assert !launchable(e)
+    let e2 = parse_desktop("wf", "[Desktop Entry]\nName=Writer\nIcon=writer\nExec=libreoffice --writer %U\nTerminal=false\n")
+    assert launchable(e2)
+    assert exec_program(e2.exec) == "libreoffice"
+    assert app_aliases(e2) == ["wf", "libreoffice"]
+}
+
+test "exec program extraction handles env assignments and paths" {
+    assert exec_program("env FOO=bar /usr/bin/gtk-launch thing %U") == "gtk-launch"
+    assert exec_program("\"/opt/My App/bin/MyApp\" --flag") == "myapp"
+    assert exec_program("thunar %F") == "thunar"
+}
+
+test "class matching handles instance.class, dotted classes and aliases" {
+    assert class_matches("firefox.Firefox", ["firefox"])
+    assert class_matches("Navigator.firefox", ["firefox"])
+    assert class_matches("ai.opencode.desktop.ai.opencode.desktop", ["ai.opencode.desktop"])
+    assert class_matches("org.xfce.thunar.Thunar", ["org.xfce.thunar"])
+    assert class_matches("org.gnome.Nautilus.Org.gnome.Nautilus", ["org.gnome.nautilus"])
+    assert !class_matches("org.xfce.thunar.Thunar", ["thun"])
+    assert !class_matches("firefox.Firefox", ["chrome"])
+}
+
+test "native snapshot parsing" {
+    let out = "A 4c00001\nW 5800003 xfce4-terminal.Xfce4-terminal\nW 4c00001 ai.opencode.desktop.ai.opencode.desktop\nW 0 bad\n"
+    let s = parse_snapshot(out)
+    assert s.active == 0x4c00001u64
+    assert s.windows.len() == 2u64
+    assert s.windows[0].id == 0x5800003u64
+    assert s.windows[0].class == "xfce4-terminal.Xfce4-terminal"
+    assert s.windows[1].id == 0x4c00001u64
+    assert parse_snapshot("").active == 0u64
+    assert parse_snapshot("A 0\n").windows.len() == 0u64
+    assert parse_hex_u64("0x03800000") == 0x03800000u64
+    assert parse_hex_u64("4c00001") == 0x4c00001u64
+    assert parse_hex_u64("0xzz") == 0u64
+    assert exec_program("\"/opt/My App/bin/MyApp\" --flag") == "myapp"
+    assert exec_program("env FOO=bar '/opt/Some App/run tool' %U") == "run tool"
+}
+
+test "running app class fallback names and ignored shells" {
+    assert class_matches_one("ai.opencode.desktop.ai.opencode.desktop", "ai.opencode.desktop")
+    assert class_matches_one("firefox.Firefox", "firefox")
+    assert class_matches_one("org.xfce.thunar.Thunar", "org.xfce.thunar")
+    assert !class_matches_one("org.xfce.thunar.Thunar", "thun")
+    assert class_display_name("rustdesk.Rustdesk") == "Rustdesk"
+    assert class_display_name("Gimp") == "Gimp"
+    assert class_display_name("org.example.My_App") == "My_App"
+    assert class_display_name("   ") == "Application"
+    assert is_ignored_class("BloodDock.BloodDock")
+    assert is_ignored_class("xfdesktop.Xfdesktop")
+    assert is_ignored_class("xfce4-panel.Xfce4-panel")
+    assert is_ignored_class("org.gnome.ScreenSaver")
+    assert is_ignored_class("Xfwm4.Xfwm4")
+    assert is_ignored_class("mutter.Mutter")
+    assert is_ignored_class("i3.i3")
+    assert is_ignored_class("sway.sway")
+    assert is_ignored_class("")
+    assert !is_ignored_class("firefox.Firefox")
+    assert !is_ignored_class("ai.opencode.desktop.ai.opencode.desktop")
+    assert !is_ignored_class("thunar.Thunar")
+    assert !is_ignored_class("gedit.Gedit")
+}
+
+test "process names match aliases only as whole names" {
+    let aliases: Vec<str> = []
+    aliases.push("firefox")
+    aliases.push("org.xfce.thunar")
+    assert proc_matches_alias("firefox", aliases)
+    assert proc_matches_alias("firefox-bin", aliases)
+    assert proc_matches_alias("org.xfce.thunar", aliases)
+    assert !proc_matches_alias("firefoxes", aliases)
+    assert !proc_matches_alias("thunar", aliases)
+    let procs: Vec<str> = []
+    procs.push("bash")
+    procs.push("firefox")
+    assert proc_matches_any(procs, aliases)
+}
+
+test "config parsing and defaults" {
+    let cfg = "# my dock\nfirefox\n\n  thunar  \n# chromium-browser\nthunar\n"
+    let apps = parse_config(cfg)
+    assert apps == ["firefox", "thunar"]
+    let installed: Vec<str> = []
+    installed.push("thunar")
+    installed.push("org.gnome.Calculator")
+    installed.push("firefox")
+    installed.push("unknown-app")
+    let pins = default_pins(installed)
+    assert pins == ["firefox", "thunar"]
+    let more: Vec<str> = []
+    more.push("nemo")
+    more.push("thunar")
+    more.push("chromium-browser")
+    more.push("firefox")
+    more.push("org.gnome.Terminal")
+    more.push("xfce4-terminal")
+    more.push("org.gnome.Nautilus")
+    let grouped = default_pins(more)
+    assert grouped == ["firefox", "thunar", "xfce4-terminal"]
+    let four: Vec<str> = []
+    four.push("firefox")
+    four.push("thunar")
+    four.push("xfce4-terminal")
+    four.push("org.xfce.mousepad")
+    four.push("org.gnome.Calculator")
+    four.push("org.xfce.ristretto")
+    let first_run = default_pins(four)
+    assert first_run == ["firefox", "thunar", "xfce4-terminal", "org.xfce.mousepad"]
+}
+
+test "hover magnification is a symmetric bump" {
+    assert hover_scale(0u64, -1i64) == 1.0
+    assert hover_scale(3u64, 3i64) == 1.42
+    assert hover_scale(2u64, 3i64) == hover_scale(4u64, 3i64)
+    assert hover_scale(2u64, 3i64) > hover_scale(1u64, 3i64)
+    assert hover_scale(1u64, 3i64) > hover_scale(0u64, 3i64)
+    assert hover_scale(0u64, 3i64) > hover_scale(8u64, 3i64)
+    assert hover_scale(8u64, 3i64) == 1.0
+}
+
+test "fallback initials, tint, and config removal" {
+    assert initial_of("Firefox") == "F"
+    assert initial_of("  calculator") == "c"
+    assert initial_of("") == "?"
+    assert initial_of("Éditeur") == "É"
+    assert tint_index("a") <= 7u8
+    let cfg = "# comment\nfirefox\nthunar\norg.gnome.Calculator\n"
+    let out = config_without(cfg, "thunar")
+    assert out.contains("# comment\nfirefox\norg.gnome.Calculator\n")
+    assert !out.contains("thunar")
+    assert config_without("firefox.desktop\n", "firefox") == ""
+}
+
+test "launch commands detach through gio and fall back to gtk-launch" {
+    let e = parse_desktop("firefox", "[Desktop Entry]\nName=Firefox\nIcon=firefox\nExec=firefox %u\n")
+    let e2 = DesktopEntry {
+        stem: e.stem.clone(), file_name: "firefox.desktop", source_path: "/usr/share/applications/firefox.desktop",
+        name: e.name.clone(), icon: e.icon.clone(), exec: e.exec.clone(), wm_class: e.wm_class.clone(),
+        type_name: e.type_name.clone(), terminal: e.terminal, no_display: e.no_display, hidden: e.hidden,
+    }
+    let cmd = launch_command(e2) ?? ""
+    assert cmd == "(nohup gio launch '/usr/share/applications/firefox.desktop' >/dev/null 2>&1 || nohup gtk-launch firefox.desktop >/dev/null 2>&1) &"
+    let custom = DesktopEntry {
+        stem: "custom", file_name: "", source_path: "/tmp/My App/custom.desktop",
+        name: "Custom", icon: "custom", exec: "custom", wm_class: "", type_name: "Application",
+        terminal: false, no_display: false, hidden: false,
+    }
+    assert launch_command(custom) == .Some("nohup gio launch '/tmp/My App/custom.desktop' >/dev/null 2>&1 &")
+    let evil = DesktopEntry {
+        stem: "evil", file_name: "evil.desktop", source_path: "/tmp/evil'x.desktop",
+        name: "Evil", icon: "evil", exec: "evil", wm_class: "", type_name: "Application",
+        terminal: false, no_display: false, hidden: false,
+    }
+    assert launch_command(evil) is .None
+    assert is_safe_token("org.xfce.thunar.desktop")
+    assert !is_safe_token("a b")
+    let quoted = shell_quote("/tmp/My App/evil.desktop") ?? "missing"
+    assert quoted == "'/tmp/My App/evil.desktop'"
+    assert shell_quote("bad'quote") is .None
+}
+
+test "settings defaults, parse and clamping round-trip" {
+    let d = Settings {}
+    assert d.icon_size == 48u64 && d.zoom_pct == 25u64 && d.spacing == 0u64 && d.radius == 16u64 && d.edge_margin == 4u64
+    assert d.position == 0u8 && d.align == 1u8 && d.theme_id == 2u8 && d.style_id == 3u8
+    assert d.show_indicators && d.minimize_on_click && !d.auto_hide && !d.smart_hide
+    assert d.anim_style == 0u8 && d.anim_ms == 220u64 && d.hide_delay_ms == 0u64 && d.edge_trigger == 3u64 && !d.workspace_only
+    assert d.dock_size == 4u64 && d.auto_adjust && d.update_auto_check
+    let parsed = parse_settings("# prefs\nicon_size=999\nzoom_pct=999\nspacing=5\nradius=30\nedge_margin=10\nposition=2\nalign=2\ntheme_id=9\nstyle_id=9\nshow_indicators=false\nminimize_on_click=false\nauto_hide=true\nsmart_hide=true\nanim_style=9\nanim_ms=999\nhide_delay_ms=9999\nedge_trigger=0\nworkspace_only=true\ndock_size=99\nauto_adjust=false\nupdate_auto_check=false\nunknown=1\n")
+    assert parsed.icon_size == 56u64
+    assert parsed.zoom_pct == 60u64
+    assert parsed.spacing == 5u64
+    assert parsed.radius == 30u64
+    assert parsed.edge_margin == 10u64
+    assert parsed.position == 2u8 && parsed.align == 2u8 && parsed.theme_id == 2u8 && parsed.style_id == 3u8
+    assert !parsed.show_indicators && !parsed.minimize_on_click && parsed.smart_hide && !parsed.auto_hide
+    assert parsed.anim_style == 3u8 && parsed.anim_ms == 400u64 && parsed.hide_delay_ms == 1200u64 && parsed.edge_trigger == 1u64 && parsed.workspace_only
+    assert parsed.dock_size == 24u64 && !parsed.auto_adjust && !parsed.update_auto_check
+    let again = parse_settings(format_settings(parsed))
+    assert again == parsed
+    assert parse_settings("") == d
+    assert parse_settings("icon_size=nine\nposition=99\n").icon_size == 48u64
+}
+
+test "autostart desktop entry content and state" {
+    let on = autostart_desktop_text("/usr/bin/BloodDock", true)
+    assert on.contains("Exec=/usr/bin/BloodDock") && on.contains("Hidden=false") && on.contains("X-GNOME-Autostart-enabled=true")
+    assert autostart_text_enabled(on)
+    let off = autostart_desktop_text("/usr/bin/BloodDock", false)
+    assert off.contains("Exec=/usr/bin/BloodDock") && off.contains("Hidden=true") && off.contains("X-GNOME-Autostart-enabled=false")
+    assert !autostart_text_enabled(off)
+    assert !autostart_text_enabled("")
+}
+
+test "auto-hide delay converts milliseconds to nanoseconds" {
+    assert hide_delay_ns(0u64) == 0u64
+    assert hide_delay_ns(100u64) == 100_000_000u64
+    assert hide_delay_ns(500u64) == 500_000_000u64
+    assert hide_delay_ns(1200u64) == 1_200_000_000u64
+}
+
+test "dock hide/show animation curves and offsets" {
+    assert dock_anim_curve(0u8, 0.0) == 0.0
+    assert dock_anim_curve(0u8, 1.0) == 1.0
+    let gm = dock_anim_curve(0u8, 0.5)
+    assert gm > 0.49 && gm < 0.51
+    let sm = dock_anim_curve(1u8, 0.7)
+    assert sm > 1.0 && sm < 1.2
+    let nm = dock_anim_curve(2u8, 0.5)
+    assert nm > 0.93 && nm < 1.0
+    assert dock_anim_curve(3u8, 0.5) == 0.0
+    assert dock_anim_curve(3u8, 1.0) == 1.0
+    let mid = dock_anim_offset(0.0, 1.0, 0u8, 0.5)
+    assert mid > 0.49 && mid < 0.51
+    let over = dock_anim_offset(1.0, 0.0, 1u8, 0.7)
+    assert over < 0.0
+    let hide_over = dock_anim_offset(0.0, 1.0, 1u8, 0.7)
+    assert hide_over > 1.0
+}
+
+test "dock geometry adapts to settings and edge placement" {
+    let s = Settings {}
+    assert peak_px(s) == 60u64 && holder_px(s) == 60u64 && cell_px(s) == 58u64
+    assert content_len_px(s, 9u64) == 554u64
+    assert bar_h_px(s) == 72.0 && bar_w_vertical_px(s) == 100.0
+    assert icon_center_px(s, 0u64, 9u64, 9u64) == 29.0
+    assert icon_center_px(s, 8u64, 9u64, 9u64) == 493.0
+    assert icon_center_px(s, 9u64, 9u64, 10u64) == 552.0
+    assert !s.vertical()
+    assert dock_w_px(s, 2u64, false) == 148.0
+    assert dock_w_px(s, 2u64, true) == 460.0
+    let side = Settings { position: 2u8, align: 1u8, spacing: 4u64 }
+    assert side.vertical()
+    assert content_len_px(side, 3u64) == 214u64
+    assert icon_center_px(side, 2u64, 3u64, 3u64) == 153.0
+    assert dock_w_px(side, 3u64, false) == 100.0
+    assert dock_w_px(side, 3u64, true) == 144.0
+    assert dock_h_px(side, 3u64, false) == 214.0
+    assert dock_h_px(side, 1u64, true) == 300.0
+    let slim = Settings { dock_size: 0u64 }
+    assert bar_h_px(slim) == 68.0 && bar_w_vertical_px(slim) == 92.0
+    let roomy = Settings { dock_size: 24u64 }
+    assert bar_h_px(roomy) == 92.0 && bar_w_vertical_px(roomy) == 140.0
+    let big = Settings { icon_size: 56u64, zoom_pct: 60u64 }
+    assert peak_px(big) == 90u64 && holder_px(big) == 90u64
+    assert content_len_mixed_px(s, 2u64, 4u64) == content_len_px(s, 4u64) + 1u64
+    assert content_len_mixed_px(side, 2u64, 4u64) == content_len_px(side, 4u64) + 5u64
+    assert content_len_mixed_px(s, 4u64, 4u64) == content_len_px(s, 4u64)
+    assert content_len_mixed_px(s, 0u64, 4u64) == content_len_px(s, 4u64)
+    assert dock_w_split_px(s, 2u64, 4u64, false) == content_len_mixed_px(s, 2u64, 4u64).to_f32()
+    assert dock_w_split_px(s, 2u64, 4u64, true) == 460.0
+    assert dock_w_split_px(side, 2u64, 4u64, true) == 144.0
+    assert dock_h_split_px(side, 2u64, 4u64, false) == content_len_mixed_px(side, 2u64, 4u64).to_f32()
+}
+
+test "dock auto-fit shrinks spacing then icons to fit the edge" {
+    let s = Settings { spacing: 4u64 }
+    let fits = s.fitted(4u64, 4u64, 1366.0)
+    assert fits.icon_size == 48u64 && fits.spacing == 4u64
+    let tight_gap = s.fitted(4u64, 4u64, 300.0)
+    assert tight_gap.icon_size == 48u64 && tight_gap.spacing == 2u64
+    let shrink = s.fitted(0u64, 30u64, 1000.0)
+    assert shrink.icon_size == 20u64 && shrink.spacing == 0u64
+    let off = Settings { spacing: 4u64, auto_adjust: false }
+    let same = off.fitted(4u64, 30u64, 1000.0)
+    assert same.icon_size == 48u64 && same.spacing == 4u64
+    let room = Settings { spacing: 4u64 }
+    let restored = room.fitted(0u64, 30u64, 4000.0)
+    assert restored.icon_size == 48u64 && restored.spacing == 4u64
+}
+
+test "windows app line parsing and default pins" {
+    let line = "firefox\tFirefox\tfirefox\tC:/Apps/firefox.exe\t-\tC:/icons/firefox.png\r"
+    if parse_win_app_line(line) is .Some(a) {
+        assert a.stem == "firefox" && a.name == "Firefox"
+        assert a.class_key == "firefox" && a.exe == "C:/Apps/firefox.exe"
+        assert a.args == "" && a.icon_path == "C:/icons/firefox.png"
+    } else {
+        assert false
+    }
+    assert parse_win_app_line("bad").is_none()
+    assert parse_win_app_line("only\ttwo").is_none()
+    let stems: Vec<str> = []
+    for k in ["foo", "msedge", "explorer", "wt", "notepad", "code"] { stems.push(k.clone()) }
+    let picks = windows_default_pins(stems)
+    assert picks == ["msedge", "explorer", "wt", "notepad"]
+    let small: Vec<str> = []
+    small.push("a".clone())
+    small.push("b".clone())
+    let empty = windows_default_pins(small)
+    assert empty == ["a", "b"]
+}
+
+test "updater restart command backgrounds the full relaunch group" {
+    let cmd = restart_script("/usr/bin/BloodDock")
+    assert cmd.ends_with(") &")
+    assert cmd.contains("sleep 2; nohup '/usr/bin/BloodDock'")
+}
+
+test "updater version, release metadata, checksum and settings helpers" {
+    assert version_newer("1.1.0", "1.0.0")
+    assert version_newer("1.0.10", "1.0.2")
+    assert version_newer("2.0.0", "1.9.9")
+    assert !version_newer("1.0.0", "1.0.0")
+    assert !version_newer("1.0.0", "1.1.0")
+    assert !version_newer("bad", "1.0.0")
+    assert !version_newer("1.0.0", "")
+    let sample = "{\"tag_name\":\"v1.1.0\",\"assets\":[{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"https://example.test/v1.1.0/SHA256SUMS\"},{\"name\":\"blooddock_1.1.0_amd64.deb\",\"browser_download_url\":\"https://example.test/v1.1.0/blooddock_1.1.0_amd64.deb\"},{\"name\":\"blooddock-1.1.0-1.x86_64.rpm\",\"browser_download_url\":\"https://example.test/v1.1.0/blooddock-1.1.0-1.x86_64.rpm\"}]}"
+    if parse_release_info(sample) is .Some(rel) {
+        assert rel.version == "1.1.0" && rel.tag == "v1.1.0"
+        assert rel.deb_url == "https://example.test/v1.1.0/blooddock_1.1.0_amd64.deb"
+        assert rel.rpm_url == "https://example.test/v1.1.0/blooddock-1.1.0-1.x86_64.rpm"
+        assert rel.sums_url == "https://example.test/v1.1.0/SHA256SUMS"
+    } else {
+        assert false
+    }
+    assert parse_release_info("{\"tag_name\":\"v1.1.0\",\"assets\":[]}").is_none()
+    assert parse_release_info("{}").is_none()
+    let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let sums = "${hash}  blooddock_1.1.0_amd64.deb\nfedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210  blooddock-1.1.0-1.x86_64.rpm\n"
+    assert checksum_for_asset(sums, "blooddock_1.1.0_amd64.deb") == hash
+    assert checksum_for_asset(sums, "missing.deb") == ""
+    assert checksum_for_asset("${hash} *blooddock_1.1.0_amd64.deb\n", "blooddock_1.1.0_amd64.deb") == hash
+    assert choose_package_kind(true, false) == "deb"
+    assert choose_package_kind(false, true) == "rpm"
+    assert choose_package_kind(false, false) == "deb"
+    assert choose_package_kind(true, true) == "deb"
+}
+
+test "magnification zoom scales the hover bump" {
+    assert hover_scale_zoom(3u64, 3i64, 0u64) == 1.0
+    assert hover_scale_zoom(3u64, -1i64, 60u64) == 1.0
+    let peak42 = hover_scale_zoom(3u64, 3i64, 42u64)
+    let peak60 = hover_scale_zoom(3u64, 3i64, 60u64)
+    assert peak42 > 1.41 && peak42 < 1.43
+    assert peak60 > 1.59 && peak60 < 1.61
+    assert hover_scale_zoom(4u64, 3i64, 42u64) < peak42
+    assert hover_scale_zoom(9u64, 3i64, 60u64) == 1.0
+}
+
+test "dock zoom curve is local, symmetric and continuous" {
+    let peak = dock_zoom_scale(0.0, 0.0, 48.0, 25u64)
+    let mid = dock_zoom_scale(0.0, 29.0, 48.0, 25u64)
+    let edge = dock_zoom_scale(0.0, 58.0, 48.0, 25u64)
+    assert peak > 1.249 && peak < 1.251
+    assert mid > edge && mid < peak
+    assert edge > 1.0 && edge < 1.02
+    assert dock_zoom_scale(0.0, 60.0, 48.0, 25u64) == 1.0
+    assert dock_zoom_scale(0.0, 100000.0, 48.0, 60u64) == 1.0
+    assert dock_zoom_scale(100.0, 100.0, 48.0, 0u64) == 1.0
+    assert dock_zoom_scale(100.0, 71.0, 48.0, 25u64) == dock_zoom_scale(100.0, 129.0, 48.0, 25u64)
+}

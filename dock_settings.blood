@@ -1,0 +1,396 @@
+namespace blooddock
+
+/// The user preferences struct is small, plain data.
+@derive(Copy, Eq)
+pub struct Settings {
+    pub icon_size: u64 = 48u64
+    pub zoom_pct: u64 = 25u64
+    pub spacing: u64 = 0u64
+    pub radius: u64 = 16u64
+    pub edge_margin: u64 = 4u64
+    /// 0 Bottom, 1 Top, 2 Left, 3 Right.
+    pub position: u8 = 0u8
+    /// 0 Start, 1 Center, 2 End (along the chosen edge).
+    pub align: u8 = 1u8
+    /// 0 Midnight, 1 Graphite, 2 Blood.
+    pub theme_id: u8 = 2u8
+    /// 0 Glass, 1 Solid, 2 Outline, 3 Neon.
+    pub style_id: u8 = 3u8
+    pub show_indicators: bool = true
+    pub minimize_on_click: bool = true
+    pub auto_hide: bool = false
+    /// Hide only when a normal window overlaps the dock; stay visible on a clear desktop.
+    pub smart_hide: bool = false
+    /// Hide/show motion: 0 Glide, 1 Spring, 2 Snappy, 3 Instant.
+    pub anim_style: u8 = 0u8
+    /// Hide/show motion duration in milliseconds.
+    pub anim_ms: u64 = 220u64
+    /// Delay before hiding after the pointer leaves the dock.
+    pub hide_delay_ms: u64 = 0u64
+    /// Edge strip in pixels that reveals a hidden dock.
+    pub edge_trigger: u64 = 3u64
+    /// Show running windows only from the current workspace.
+    pub workspace_only: bool = false
+    /// Extra cross-axis bar padding in pixels: 0..24.
+    pub dock_size: u64 = 4u64
+    /// Shrink icons/spacing automatically when dock would exceed 90% of screen edge.
+    pub auto_adjust: bool = true
+    /// Check GitHub Releases for updates on startup.
+    pub update_auto_check: bool = true
+}
+
+fn clamp_u64(v: u64, lo: u64, hi: u64) -> u64 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+fn parse_dec(s: str) -> Option<u64> {
+    let t = s.trim()
+    if t.len == 0u64 { return .None }
+    let i: u64 = 0u64
+    let v: u64 = 0u64
+    while i < t.len {
+        let b = t.byte(i)
+        if b < 48u8 || b > 57u8 { return .None }
+        v = v * 10u64 + (b - 48u8).to_u64()
+        if v > 1_000_000u64 { return .None }
+        i += 1u64
+    }
+    .Some(v)
+}
+
+pub fn Settings.clamped(s: Settings) -> Settings {
+    Settings {
+        icon_size: clamp_u64(s.icon_size, 36u64, 56u64)
+        zoom_pct: clamp_u64(s.zoom_pct, 0u64, 60u64)
+        spacing: clamp_u64(s.spacing, 0u64, 6u64)
+        radius: clamp_u64(s.radius, 12u64, 36u64)
+        edge_margin: clamp_u64(s.edge_margin, 0u64, 24u64)
+        position: if s.position > 3u8 { 3u8 } else { s.position }
+        align: if s.align > 2u8 { 2u8 } else { s.align }
+        theme_id: if s.theme_id > 2u8 { 2u8 } else { s.theme_id }
+        style_id: if s.style_id > 3u8 { 3u8 } else { s.style_id }
+        show_indicators: s.show_indicators
+        minimize_on_click: s.minimize_on_click
+        auto_hide: if s.smart_hide { false } else { s.auto_hide }
+        smart_hide: s.smart_hide
+        anim_style: if s.anim_style > 3u8 { 3u8 } else { s.anim_style }
+        anim_ms: clamp_u64(s.anim_ms, 80u64, 400u64)
+        hide_delay_ms: clamp_u64(s.hide_delay_ms, 0u64, 1200u64)
+        edge_trigger: clamp_u64(s.edge_trigger, 1u64, 12u64)
+        workspace_only: s.workspace_only
+        dock_size: clamp_u64(s.dock_size, 0u64, 24u64)
+        auto_adjust: s.auto_adjust
+        update_auto_check: s.update_auto_check
+    }
+}
+
+/// Parses `key=value` lines; unknown keys and malformed values keep defaults.
+pub fn parse_settings(text: str) -> Settings {
+    let s = Settings {}
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.len == 0u64 || line.starts_with("#") { continue }
+        let eq = line.find("=") ?? line.len
+        if eq >= line.len { continue }
+        let key = line[0..eq].trim()
+        let val = line[eq + 1u64..line.len].trim()
+        if key == "icon_size" {
+            s.icon_size = parse_dec(val) ?? s.icon_size
+        } else if key == "zoom_pct" {
+            s.zoom_pct = parse_dec(val) ?? s.zoom_pct
+        } else if key == "spacing" {
+            s.spacing = parse_dec(val) ?? s.spacing
+        } else if key == "radius" {
+            s.radius = parse_dec(val) ?? s.radius
+        } else if key == "edge_margin" {
+            s.edge_margin = parse_dec(val) ?? s.edge_margin
+        } else if key == "position" {
+            s.position = (parse_dec(val) ?? s.position.to_u64()).to_u8()
+        } else if key == "align" {
+            s.align = (parse_dec(val) ?? s.align.to_u64()).to_u8()
+        } else if key == "theme_id" {
+            s.theme_id = (parse_dec(val) ?? s.theme_id.to_u64()).to_u8()
+        } else if key == "style_id" {
+            s.style_id = (parse_dec(val) ?? s.style_id.to_u64()).to_u8()
+        } else if key == "show_indicators" {
+            s.show_indicators = val == "true" || val == "1"
+        } else if key == "minimize_on_click" {
+            s.minimize_on_click = val == "true" || val == "1"
+        } else if key == "auto_hide" {
+            s.auto_hide = val == "true" || val == "1"
+        } else if key == "smart_hide" {
+            s.smart_hide = val == "true" || val == "1"
+        } else if key == "anim_style" {
+            s.anim_style = (parse_dec(val) ?? s.anim_style.to_u64()).to_u8()
+        } else if key == "anim_ms" {
+            s.anim_ms = parse_dec(val) ?? s.anim_ms
+        } else if key == "hide_delay_ms" {
+            s.hide_delay_ms = parse_dec(val) ?? s.hide_delay_ms
+        } else if key == "edge_trigger" {
+            s.edge_trigger = parse_dec(val) ?? s.edge_trigger
+        } else if key == "workspace_only" {
+            s.workspace_only = val == "true" || val == "1"
+        } else if key == "dock_size" {
+            s.dock_size = parse_dec(val) ?? s.dock_size
+        } else if key == "auto_adjust" {
+            s.auto_adjust = val == "true" || val == "1"
+        } else if key == "update_auto_check" {
+            s.update_auto_check = val == "true" || val == "1"
+        }
+    }
+    s.clamped()
+}
+
+fn push_bool(mut out: str, key: str, value: bool) {
+    out.push(key)
+    out.push("=")
+    out.push(if value { "true" } else { "false" })
+    out.push("\n")
+}
+
+pub fn format_settings(s: Settings) -> str {
+    let c = s.clamped()
+    let out = "# BloodDock settings. Edit via Preferences; values are clamped on load.\n"
+    out.push("icon_size=${c.icon_size}\n")
+    out.push("zoom_pct=${c.zoom_pct}\n")
+    out.push("spacing=${c.spacing}\n")
+    out.push("radius=${c.radius}\n")
+    out.push("edge_margin=${c.edge_margin}\n")
+    out.push("position=${c.position}\n")
+    out.push("align=${c.align}\n")
+    out.push("theme_id=${c.theme_id}\n")
+    out.push("style_id=${c.style_id}\n")
+    push_bool(mut out, "show_indicators", c.show_indicators)
+    push_bool(mut out, "minimize_on_click", c.minimize_on_click)
+    push_bool(mut out, "auto_hide", c.auto_hide)
+    push_bool(mut out, "smart_hide", c.smart_hide)
+    out.push("anim_style=${c.anim_style}\n")
+    out.push("anim_ms=${c.anim_ms}\n")
+    out.push("hide_delay_ms=${c.hide_delay_ms}\n")
+    out.push("edge_trigger=${c.edge_trigger}\n")
+    push_bool(mut out, "workspace_only", c.workspace_only)
+    out.push("dock_size=${c.dock_size}\n")
+    push_bool(mut out, "auto_adjust", c.auto_adjust)
+    push_bool(mut out, "update_auto_check", c.update_auto_check)
+    out
+}
+
+/// Easing curve for hide/show motion; p runs 0..1 from start to target.
+pub fn dock_anim_curve(style: u8, p: f32) -> f32 {
+    let t = std.num.clamp(p, 0.0, 1.0)
+    if style == 3u8 {
+        if t >= 1.0 { 1.0 } else { 0.0 }
+    } else if style == 2u8 {
+        let q = 1.0 - t
+        1.0 - q * q * q * q
+    } else if style == 1u8 {
+        let q = t - 1.0
+        1.0 + 2.70158 * q * q * q + 1.70158 * q * q
+    } else {
+        t * t * (3.0 - 2.0 * t)
+    }
+}
+
+/// Maps progress p to an offset between `from` and `target` using the chosen motion curve.
+pub fn dock_anim_offset(from: f32, target: f32, style: u8, p: f32) -> f32 {
+    from + (target - from) * dock_anim_curve(style, p)
+}
+
+/// Converts a hide delay in milliseconds to nanoseconds.
+pub fn hide_delay_ns(ms: u64) -> u64 {
+    ms * 1_000_000u64
+}
+
+pub fn theme_name(id: u8) -> str {
+    if id == 1u8 { "Graphite" } else if id == 2u8 { "Blood" } else { "Midnight" }
+}
+
+pub fn bar_from(id: u8) -> ui.Color {
+    if id == 1u8 {
+        ui.Color.srgb(64, 67, 74, 1.0)
+    } else if id == 2u8 {
+        ui.Color.srgb(86, 32, 40, 1.0)
+    } else {
+        ui.Color.srgb(42, 46, 60, 1.0)
+    }
+}
+
+pub fn bar_to(id: u8) -> ui.Color {
+    if id == 1u8 {
+        ui.Color.srgb(22, 23, 26, 1.0)
+    } else if id == 2u8 {
+        ui.Color.srgb(25, 10, 15, 1.0)
+    } else {
+        ui.Color.srgb(16, 18, 25, 1.0)
+    }
+}
+
+pub fn bar_bg(id: u8) -> ui.Color {
+    if id == 1u8 {
+        ui.Color.srgb(28, 29, 33, 1.0)
+    } else if id == 2u8 {
+        ui.Color.srgb(35, 14, 19, 1.0)
+    } else {
+        ui.Color.srgb(20, 22, 30, 1.0)
+    }
+}
+
+pub fn accent_color(id: u8) -> ui.Color {
+    if id == 1u8 {
+        ui.Color.srgb(235, 238, 244, 1.0)
+    } else if id == 2u8 {
+        ui.Color.srgb(255, 116, 126, 1.0)
+    } else {
+        ui.Color.srgb(124, 197, 255, 1.0)
+    }
+}
+
+pub fn dot_running_color(id: u8) -> ui.Color {
+    if id == 1u8 {
+        ui.Color.srgb(188, 193, 202, 0.85)
+    } else if id == 2u8 {
+        ui.Color.srgb(255, 205, 202, 0.84)
+    } else {
+        ui.Color.srgb(210, 218, 234, 0.82)
+    }
+}
+
+pub fn style_name(id: u8) -> str {
+    if id == 1u8 {
+        "Solid"
+    } else if id == 2u8 {
+        "Outline"
+    } else if id == 3u8 {
+        "Neon"
+    } else {
+        "Glass"
+    }
+}
+
+/// Flat opaque fill used by the Solid dock style.
+pub fn bar_solid(id: u8) -> ui.Color {
+    if id == 1u8 {
+        ui.Color.srgb(37, 40, 48, 1.0)
+    } else if id == 2u8 {
+        ui.Color.srgb(48, 19, 26, 1.0)
+    } else {
+        ui.Color.srgb(29, 33, 47, 1.0)
+    }
+}
+
+/// Gradient top color for the Neon style (theme accent mixed into near-black).
+pub fn neon_from(id: u8) -> ui.Color {
+    let base = ui.Color.srgb(7, 8, 12, 1.0)
+    if id == 1u8 {
+        ui.Color.over_srgb(base, ui.Color.srgb(225, 231, 242, 1.0), 0.22)
+    } else if id == 2u8 {
+        ui.Color.over_srgb(base, ui.Color.srgb(255, 92, 108, 1.0), 0.34)
+    } else {
+        ui.Color.over_srgb(base, ui.Color.srgb(102, 178, 255, 1.0), 0.32)
+    }
+}
+
+pub fn neon_to(id: u8) -> ui.Color {
+    if id == 1u8 { ui.Color.srgb(9, 10, 13, 1.0) } else { ui.Color.srgb(6, 7, 11, 1.0) }
+}
+
+/// True for left/right edge docks (icons stack vertically).
+pub fn Settings.vertical(s: Settings) -> bool {
+    s.position >= 2u8
+}
+
+/// Integer peak icon size at the configured zoom (ceil so the holder never clips the spring).
+pub fn peak_px(s: Settings) -> u64 {
+    (s.icon_size * (100u64 + s.zoom_pct) + 99u64) / 100u64
+}
+
+pub fn holder_px(s: Settings) -> u64 { peak_px(s) }
+
+/// One icon cell along the main axis (before spacing); tight compact packing.
+pub fn cell_px(s: Settings) -> u64 { s.icon_size + 10u64 }
+
+/// Total bar length along the main axis (width for horizontal docks, height for vertical docks).
+pub fn content_len_px(s: Settings, count: u64) -> u64 {
+    if count == 0u64 { return 0u64 }
+    32u64 + count * cell_px(s) + (count - 1u64) * s.spacing
+}
+
+/// Static row-axis center of icon `i` relative to the first cell's left edge.
+pub fn icon_center_px(s: Settings, i: u64, pinned: u64, total: u64) -> f32 {
+    let cell = cell_px(s).to_f32()
+    let gap = s.spacing.to_f32()
+    let sep = if pinned > 0u64 && pinned < total && i >= pinned { 1.0 + gap } else { 0.0 }
+    i.to_f32() * (cell + gap) + sep + cell * 0.5
+}
+
+/// Bar length when pinned apps and running-only apps are separated by a thin separator.
+pub fn content_len_mixed_px(s: Settings, pinned: u64, total: u64) -> u64 {
+    let base = content_len_px(s, total)
+    if pinned > 0u64 && pinned < total { base + 1u64 + s.spacing } else { base }
+}
+
+/// Returns effective icon/spacing settings after shrinking to fit 90% of the available edge.
+pub fn Settings.fitted(s: Settings, pinned: u64, total: u64, available: f32) -> Settings {
+    if !s.auto_adjust || total == 0u64 || available <= 1.0 { return s }
+    let max_len = (available.to_u64() * 90u64) / 100u64
+    if content_len_mixed_px(s, pinned, total) <= max_len { return s }
+    let out = s
+    out.spacing = 0u64
+    if content_len_mixed_px(out, pinned, total) <= max_len {
+        let sp = s.spacing
+        while sp > 0u64 {
+            out.spacing = sp
+            if content_len_mixed_px(out, pinned, total) <= max_len { return out }
+            sp -= 1u64
+        }
+        out.spacing = 0u64
+        return out
+    }
+    let sep = if pinned > 0u64 && pinned < total { 1u64 } else { 0u64 }
+    let base = 32u64 + sep
+    let avail = if max_len > base { max_len - base } else { 0u64 }
+    let cell = avail / total
+    let icon_raw = if cell > 10u64 { cell - 10u64 } else { 20u64 }
+    let icon = if icon_raw < 20u64 { 20u64 } else if icon_raw > s.icon_size { s.icon_size } else { icon_raw }
+    out.icon_size = icon
+    out.spacing = 0u64
+    out
+}
+
+/// Height of a bottom/top dock bar: icon holder + 8 footer + configurable dock_size padding.
+pub fn bar_h_px(s: Settings) -> f32 { (holder_px(s) + 8u64 + s.dock_size).to_f32() }
+
+/// Width of a left/right dock bar: icon holder + 8 gutter + 24 base + 2x dock_size padding.
+pub fn bar_w_vertical_px(s: Settings) -> f32 { (holder_px(s) + 8u64 + 24u64 + 2u64 * s.dock_size).to_f32() }
+
+/// Window width in points; widens/moves aside to fit the action strip while it is open.
+pub fn dock_w_split_px(s: Settings, pinned: u64, total: u64, menu_open: bool) -> f32 {
+    if s.vertical() {
+        let base = bar_w_vertical_px(s)
+        // Vertical action buttons are 112 px wide; keep 16 px pill margins around them.
+        if menu_open && base < 144.0 { 144.0 } else { base }
+    } else {
+        let len = if menu_open { content_len_px(s, total) } else { content_len_mixed_px(s, pinned, total) }
+        let base = len.to_f32()
+        if menu_open && base < 460.0 { 460.0 } else { base }
+    }
+}
+
+/// Window height in points; expands vertically to fit the action strip for left/right docks.
+pub fn dock_h_split_px(s: Settings, pinned: u64, total: u64, menu_open: bool) -> f32 {
+    if s.vertical() {
+        let len = if menu_open { content_len_px(s, total) } else { content_len_mixed_px(s, pinned, total) }
+        let base = len.to_f32()
+        if menu_open && base < 300.0 { 300.0 } else { base }
+    } else {
+        bar_h_px(s)
+    }
+}
+
+pub fn dock_w_px(s: Settings, count: u64, menu_open: bool) -> f32 {
+    dock_w_split_px(s, count, count, menu_open)
+}
+
+pub fn dock_h_px(s: Settings, count: u64, menu_open: bool) -> f32 {
+    dock_h_split_px(s, count, count, menu_open)
+}

@@ -1,0 +1,619 @@
+namespace blooddock
+
+/// Parsed semantic version component.
+@derive(Copy, Eq)
+pub struct SemVer {
+    pub major: u64
+    pub minor: u64
+    pub patch: u64
+}
+
+/// GitHub latest release metadata used by the in-app updater.
+pub struct ReleaseInfo {
+    pub version: str
+    pub tag: str
+    pub deb_url: str
+    pub rpm_url: str
+    pub sums_url: str
+}
+
+/// One application row from the Windows native helper.
+pub struct WinAppEntry {
+    pub stem: str
+    pub name: str
+    pub class_key: str
+    pub exe: str
+    pub args: str
+    pub icon_path: str
+}
+
+/// Parses a tab-separated Windows app line: stem, name, class_key, exe, args, icon_path.
+pub fn parse_win_app_line(line: str) -> Option<WinAppEntry> {
+    let t = if line.ends_with("\r") { line[0..line.len - 1u64].clone() } else { line.clone() }
+    let f = t.split("\t")
+    if f.len() != 6u64 { return .None }
+    if f[0].len == 0u64 || f[3].len == 0u64 { return .None }
+    let args = if f[4] == "-" { "" } else { f[4].clone() }
+    let icon = if f[5] == "-" { "" } else { f[5].clone() }
+    .Some(WinAppEntry { stem: f[0].clone(), name: f[1].clone(), class_key: f[2].clone(), exe: f[3].clone(), args: args, icon_path: icon })
+}
+
+/// A parsed `.desktop` application entry plus where it came from.
+pub struct DesktopEntry {
+    pub stem: str
+    pub file_name: str
+    pub source_path: str
+    pub name: str
+    pub icon: str
+    pub exec: str
+    pub wm_class: str
+    pub type_name: str
+    pub terminal: bool
+    pub no_display: bool
+    pub hidden: bool
+}
+
+/// One EWMH client window from the native X11 snapshot.
+pub struct WmWindow {
+    pub id: u64
+    pub class: str
+}
+
+/// Decoded snapshot produced by `bd_query`.
+pub struct X11Snapshot {
+    pub active: u64
+    pub windows: Vec<WmWindow>
+}
+
+pub fn blank_entry(stem: str) -> DesktopEntry {
+    DesktopEntry {
+        stem: stem.clone()
+        file_name: ""
+        source_path: ""
+        name: ""
+        icon: ""
+        exec: ""
+        wm_class: ""
+        type_name: ""
+        terminal: false
+        no_display: false
+        hidden: false
+    }
+}
+
+/// Last path component of `path` (`path` itself when it has no `/`).
+pub fn file_name(path: str) -> str {
+    let at = path.rfind("/") catch { NotFound {} => return path.clone() }
+    path[at + 1u64..path.len].clone()
+}
+
+/// Desktop file name (`org.xfce.thunar.desktop`) without its directory.
+pub fn desktop_file_name(path: str) -> str {
+    let base = file_name(path)
+    if base.ends_with(".desktop") { base } else { "${base}.desktop" }
+}
+
+/// Desktop id stem (`org.xfce.thunar`) without directory or `.desktop` suffix.
+pub fn desktop_stem(path: str) -> str {
+    let base = file_name(path)
+    if base.ends_with(".desktop") {
+        let n = base.len - 8u64
+        base[0..n].clone()
+    } else {
+        base
+    }
+}
+
+/// Whitespace tokenizer (spaces and tabs).
+pub fn words(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = line.len
+    let i: u64 = 0u64
+    while i < n {
+        while i < n && (line.byte(i) == 32u8 || line.byte(i) == 9u8) { i += 1u64 }
+        let start = i
+        while i < n && line.byte(i) != 32u8 && line.byte(i) != 9u8 { i += 1u64 }
+        if i > start { out.push(line[start..i].clone()) }
+    }
+    out
+}
+
+/// Parses the `[Desktop Entry]` section of a `.desktop` file. Localized keys and
+/// `[Desktop Action ...]` sections are ignored.
+pub fn parse_desktop(stem: str, text: str) -> DesktopEntry {
+    let out = blank_entry(stem)
+    let in_entry = false
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.len == 0u64 || line.starts_with("#") { continue }
+        if line.starts_with("[") {
+            in_entry = line == "[Desktop Entry]"
+            continue
+        }
+        if !in_entry { continue }
+        let eq = line.find("=") ?? line.len
+        if eq >= line.len { continue }
+        let key = line[0..eq].trim()
+        let val = line[eq + 1u64..line.len].trim()
+        if key.contains("[") { continue }
+        if key == "Name" {
+            if out.name.len == 0u64 { out.name = val.clone() }
+        } else if key == "Icon" {
+            if out.icon.len == 0u64 { out.icon = val.clone() }
+        } else if key == "Exec" {
+            if out.exec.len == 0u64 { out.exec = val.clone() }
+        } else if key == "StartupWMClass" {
+            if out.wm_class.len == 0u64 { out.wm_class = val.clone() }
+        } else if key == "Type" {
+            if out.type_name.len == 0u64 { out.type_name = val.clone() }
+        } else if key == "Terminal" {
+            out.terminal = val == "true"
+        } else if key == "NoDisplay" {
+            out.no_display = val == "true"
+        } else if key == "Hidden" {
+            out.hidden = val == "true"
+        }
+    }
+    out
+}
+
+/// Whether the entry should be shown as a launchable dock app.
+pub fn launchable(e: DesktopEntry) -> bool {
+    e.name.len > 0u64 && e.icon.len > 0u64 && !e.no_display && !e.hidden
+        && (e.type_name.len == 0u64 || e.type_name == "Application")
+}
+
+fn is_env_assignment(tok: str) -> bool {
+    let eq = tok.find("=") ?? tok.len
+    eq > 0u64 && eq < tok.len
+}
+
+fn command_base(tok: str) -> str {
+    let t = tok.trim().clone()
+    let unquoted = if t.len >= 2u64 && (t.starts_with("\"") || t.starts_with("'")) {
+        t[1u64..t.len - 1u64].clone()
+    } else {
+        t.clone()
+    }
+    let base = file_name(unquoted)
+    base.ascii_lower_str()
+}
+
+/// Tokenizes an `Exec=` line with POSIX-style single/double quoting (spaces inside quotes stay in
+/// the same word). Used for desktop-entry command and alias extraction.
+pub fn exec_tokens(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = line.len
+    let i: u64 = 0u64
+    while i < n {
+        while i < n && (line.byte(i) == 32u8 || line.byte(i) == 9u8) { i += 1u64 }
+        if i >= n { break }
+        let tok = ""
+        while i < n {
+            let b = line.byte(i)
+            if b == 32u8 || b == 9u8 { break }
+            if b == 34u8 || b == 39u8 {
+                let q = b
+                i += 1u64
+                let start = i
+                while i < n && line.byte(i) != q { i += 1u64 }
+                if i > start { tok.push(line[start..i].clone()) }
+                if i < n { i += 1u64 }
+            } else {
+                let start = i
+                while i < n {
+                    let c = line.byte(i)
+                    if c == 32u8 || c == 9u8 || c == 34u8 || c == 39u8 { break }
+                    i += 1u64
+                }
+                if i > start { tok.push(line[start..i].clone()) }
+            }
+        }
+        out.push(tok)
+    }
+    out
+}
+
+/// Program name from an `Exec=` line (skips `env`, assignments, and path prefixes).
+pub fn exec_program(exec: str) -> str {
+    let tok = exec_tokens(exec)
+    let i: u64 = 0u64
+    while i < tok.len() {
+        let t = tok[i]
+        if t == "env" || t == "/usr/bin/env" || is_env_assignment(t) { i += 1u64; continue }
+        return command_base(t)
+    }
+    ""
+}
+
+fn push_alias(mut out: Vec<str>, raw: str) {
+    let a = raw.trim().ascii_lower_str()
+    if a.len == 0u64 { return }
+    if out.contains(a) { return }
+    out.push(a)
+}
+
+/// All class names that identify windows of `e`: desktop stem, StartupWMClass, Exec program.
+pub fn app_aliases(e: DesktopEntry) -> Vec<str> {
+    let out: Vec<str> = []
+    push_alias(mut out, e.stem)
+    push_alias(mut out, e.wm_class)
+    push_alias(mut out, exec_program(e.exec))
+    if e.file_name.ends_with(".desktop") { push_alias(mut out, desktop_stem(e.file_name)) }
+    out
+}
+
+/// Whether one `WM_CLASS`-style `instance.Class` string matches a single alias.
+pub fn class_matches_one(cls: str, raw: str) -> bool {
+    let c = cls.ascii_lower_str()
+    let a = raw.ascii_lower_str().trim()
+    if a.len == 0u64 { return false }
+    if c == a { return true }
+    if c.starts_with(a) && c.len > a.len && c.byte(a.len) == 46u8 { return true }
+    for p in c.split(".") {
+        if p == a { return true }
+    }
+    false
+}
+
+/// Whether a `WM_CLASS`-style `instance.Class` string belongs to any alias.
+pub fn class_matches(cls: str, aliases: Vec<str>) -> bool {
+    for raw in aliases {
+        if class_matches_one(cls, raw) { return true }
+    }
+    false
+}
+
+/// Friendly fallback name for a running window with no matching desktop entry: the last
+/// dot-separated component of its WM_CLASS (`rustdesk.Rustdesk` -> `Rustdesk`).
+pub fn class_display_name(cls: str) -> str {
+    let t = cls.trim()
+    if t.len == 0u64 { return "Application" }
+    let chosen = ""
+    for part in t.split(".") {
+        let p = part.trim()
+        if p.len > 0u64 { chosen = p.clone() }
+    }
+    if chosen.len == 0u64 { "Application" } else { chosen }
+}
+
+/// Shells, panels, window managers, docks and lockers that must never appear as running dock apps.
+pub fn is_ignored_class(cls: str) -> bool {
+    let c = cls.trim().ascii_lower_str()
+    if c.len == 0u64 { return true }
+    for bad in ["blooddock", "xfdesktop", "xfce4-panel", "gnome-shell", "plasmashell", "lxpanel", "lxqt-panel", "tint2", "docky", "latte-dock", "waybar", "polybar", "screensaver", "light-locker", "xfwm4", "mutter", "kwin", "metacity", "openbox", "fluxbox", "icewm", "compiz", "picom", "compton"] {
+        if c.contains(bad) { return true }
+    }
+    for wm in ["i3", "sway", "dwm", "jwm", "qtile", "xmonad", "bspwm", "awesome", "herbstluftwm", "fvwm"] {
+        if c == wm || c.starts_with("${wm}.") || c.ends_with(".${wm}") { return true }
+    }
+    false
+}
+
+/// Whether a `/proc` process name matches an app alias (including `-bin` / `.bin` wrappers).
+pub fn proc_matches_alias(proc_name: str, aliases: Vec<str>) -> bool {
+    let p = proc_name.trim().ascii_lower_str()
+    if p.len == 0u64 { return false }
+    for raw in aliases {
+        let a = raw.ascii_lower_str().trim()
+        if a.len == 0u64 { continue }
+        if p == a || p == "${a}-bin" || p == "${a}.bin" { return true }
+    }
+    false
+}
+
+/// Whether any process name in `procs` matches an app alias.
+pub fn proc_matches_any(procs: Vec<str>, aliases: Vec<str>) -> bool {
+    for p in procs {
+        if proc_matches_alias(p, aliases) { return true }
+    }
+    false
+}
+
+/// Legacy bell-curve magnification for icon `i` when `hovered` is under the pointer (`-1` = none).
+pub fn hover_scale(i: u64, hovered: i64) -> f32 {
+    if hovered < 0i64 { return 1.0 }
+    let ii = i.to_i64()
+    let d = if ii >= hovered { ii - hovered } else { hovered - ii }
+    if d == 0i64 { 1.42 } else if d == 1i64 { 1.25 } else if d == 2i64 { 1.11 } else if d == 3i64 { 1.03 } else { 1.0 }
+}
+
+/// Continuous bell-curve zoom factor for an icon centered at `center` when the pointer sits at
+/// `cursor` along the dock axis. `zoom_pct` is the peak extra percentage (25 => up to 1.25x).
+pub fn dock_zoom_scale(center: f32, cursor: f32, icon_size: f32, zoom_pct: u64) -> f32 {
+    if zoom_pct == 0u64 || icon_size <= 0.0 { return 1.0 }
+    let z = zoom_pct.to_f32() / 100.0
+    let radius = icon_size * (1.0 + z)
+    let d = if cursor >= center { cursor - center } else { center - cursor }
+    let pct = if d >= radius { 1.0 } else { d / radius }
+    let curve = 1.0 - pct * pct
+    1.0 + curve * z
+}
+
+/// Magnification for `i` at a custom zoom percentage (42% reproduces [[hover_scale]]; 0 disables).
+pub fn hover_scale_zoom(i: u64, hovered: i64, zoom_pct: u64) -> f32 {
+    if hovered < 0i64 || zoom_pct == 0u64 { return 1.0 }
+    let base = hover_scale(i, hovered) - 1.0
+    1.0 + base * (zoom_pct.to_f32() / 42.0)
+}
+
+/// Reads the plain app-list config: one desktop id per line, `#` comments.
+pub fn parse_config(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.len == 0u64 || line.starts_with("#") { continue }
+        if out.contains(line) { continue }
+        out.push(line.clone())
+    }
+    out
+}
+
+pub fn is_safe_token(s: str) -> bool {
+    if s.len == 0u64 { return false }
+    let i: u64 = 0u64
+    while i < s.len {
+        let b = s.byte(i)
+        let ok = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+            || b == 46u8 || b == 45u8 || b == 95u8 || b == 43u8 || b == 64u8
+        if !ok { return false }
+        i += 1u64
+    }
+    true
+}
+
+/// Single-quotes `s` for `/bin/sh`, or `None` when it contains a quote/control byte.
+pub fn shell_quote(s: str) -> Option<str> {
+    let i: u64 = 0u64
+    while i < s.len {
+        let b = s.byte(i)
+        if b == 39u8 || b == 10u8 || b == 13u8 || b == 0u8 { return .None }
+        i += 1u64
+    }
+    .Some("'${s}'")
+}
+
+/// Detached shell command that launches `e` with `gio launch` (GLib, present across GNOME, MATE,
+/// XFCE, KDE, Cinnamon, ...), falling back to `gtk-launch` by desktop id.
+pub fn launch_command(e: DesktopEntry) -> Option<str> {
+    let quoted = shell_quote(e.source_path)?
+    if is_safe_token(e.file_name) {
+        .Some("(nohup gio launch $quoted >/dev/null 2>&1 || nohup gtk-launch ${e.file_name} >/dev/null 2>&1) &")
+    } else {
+        .Some("nohup gio launch $quoted >/dev/null 2>&1 &")
+    }
+}
+
+pub fn default_candidates() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("firefox")
+    out.push("chromium-browser")
+    out.push("google-chrome")
+    out.push("org.gnome.Nautilus")
+    out.push("thunar")
+    out.push("dolphin")
+    out.push("caja")
+    out.push("nemo")
+    out.push("org.gnome.Console")
+    out.push("org.gnome.Terminal")
+    out.push("xfce4-terminal")
+    out.push("org.kde.konsole")
+    out.push("mate-terminal")
+    out.push("org.xfce.mousepad")
+    out.push("org.gnome.gedit")
+    out
+}
+
+fn push_first_choice(mut out: Vec<str>, installed: Vec<str>, options: Vec<str>) {
+    if out.len() >= 4u64 { return }
+    for opt in options {
+        if installed.contains(opt) {
+            if !out.contains(opt) { out.push(opt.clone()) }
+            return
+        }
+    }
+}
+
+/// First-run pins: one installed browser, file manager, terminal, and text editor in a stable order.
+pub fn default_pins(installed: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    push_first_choice(mut out, installed, ["firefox", "chromium-browser", "google-chrome"])
+    push_first_choice(mut out, installed, ["thunar", "org.gnome.Nautilus", "dolphin", "caja", "nemo"])
+    push_first_choice(mut out, installed, ["xfce4-terminal", "org.gnome.Console", "org.gnome.Terminal", "org.kde.konsole", "mate-terminal"])
+    push_first_choice(mut out, installed, ["org.xfce.mousepad", "org.gnome.gedit"])
+    out
+}
+
+/// First UTF-8 scalar of `name` (for a fallback icon tile), or `?`.
+pub fn initial_of(name: str) -> str {
+    let t = name.trim()
+    if t.len == 0u64 { return "?" }
+    let b = t.byte(0)
+    let n: u64 = if b < 128u8 { 1u64 } else if (b & 0xE0u8) == 0xC0u8 { 2u64 } else if (b & 0xF0u8) == 0xE0u8 { 3u64 } else if (b & 0xF8u8) == 0xF0u8 { 4u64 } else { 1u64 }
+    if n > t.len { return t[0..1u64].clone() }
+    t[0..n].clone()
+}
+
+/// Stable palette slot (0..7) for an app's fallback tile.
+pub fn tint_index(name: str) -> u8 {
+    let sum: u64 = 0u64
+    let i: u64 = 0u64
+    while i < name.len {
+        sum += name.byte(i).to_u64()
+        i += 1u64
+    }
+    (sum % 8u64).to_u8()
+}
+
+/// Copy of config `text` with the entry for `stem` removed; comments and other lines stay.
+pub fn config_without(text: str, stem: str) -> str {
+    let out = ""
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.len > 0u64 && !line.starts_with("#") {
+            if line == stem || desktop_stem(line) == stem { continue }
+        }
+        out.push(raw)
+        out.push("\n")
+    }
+    out
+}
+
+/// Parses a hexadecimal window id (with or without `0x`) into an integer; 0 on malformed input.
+pub fn parse_hex_u64(s: str) -> u64 {
+    let t = s.trim().ascii_lower_str()
+    let i: u64 = if t.starts_with("0x") { 2u64 } else { 0u64 }
+    let v: u64 = 0u64
+    while i < t.len {
+        let b = t.byte(i)
+        let d: u64 = if b >= 48u8 && b <= 57u8 {
+            (b - 48u8).to_u64()
+        } else if b >= 97u8 && b <= 102u8 {
+            (b - 97u8 + 10u8).to_u64()
+        } else {
+            return 0u64
+        }
+        v = (v << 4u64) | d
+        i += 1u64
+    }
+    v
+}
+
+/// Parses the native helper's EWMH snapshot text:
+/// `A <active-hex>` followed by `W <window-hex> <instance.class>` lines.
+pub fn parse_snapshot(text: str) -> X11Snapshot {
+    let active: u64 = 0u64
+    let windows: Vec<WmWindow> = []
+    for raw in text.lines() {
+        let tok = words(raw)
+        if tok.len() < 2u64 { continue }
+        if tok[0] == "A" {
+            active = parse_hex_u64(tok[1])
+        } else if tok[0] == "W" && tok.len() >= 3u64 {
+            let id = parse_hex_u64(tok[1])
+            if id != 0u64 { windows.push(WmWindow { id: id, class: tok[2].clone() }) }
+        }
+    }
+    X11Snapshot { active: active, windows: windows }
+}
+
+fn parse_version_part(s: str) -> Option<u64> {
+    let t = s.trim()
+    if t.len == 0u64 || t.len > 9u64 { return .None }
+    let v: u64 = 0u64
+    let i: u64 = 0u64
+    while i < t.len {
+        let b = t.byte(i)
+        if b < 48u8 || b > 57u8 { return .None }
+        v = v * 10u64 + (b - 48u8).to_u64()
+        i += 1u64
+    }
+    .Some(v)
+}
+
+/// Parses a semantic version like `1.2.3` or `v1.2.3` (ignores prerelease/build suffix).
+pub fn parse_version(s: str) -> Option<SemVer> {
+    let raw = s.trim()
+    let t = if raw.starts_with("v") || raw.starts_with("V") { raw[1u64..raw.len].clone() } else { raw.clone() }
+    let dash = t.find("-") ?? t.len
+    let plus = t.find("+") ?? t.len
+    let end = std.num.min(dash, plus)
+    let core = t[0..end].trim()
+    let parts = core.split(".")
+    if parts.len() != 3u64 { return .None }
+    let major = parse_version_part(parts[0]) ?? return .None
+    let minor = parse_version_part(parts[1]) ?? return .None
+    let patch = parse_version_part(parts[2]) ?? return .None
+    .Some(SemVer { major: major, minor: minor, patch: patch })
+}
+
+/// True when `latest` is a strictly newer semantic version than `current`.
+pub fn version_newer(latest: str, current: str) -> bool {
+    let a = match parse_version(latest) {
+        .Some(v) => v
+        .None => return false
+    }
+    let b = match parse_version(current) {
+        .Some(v) => v
+        .None => return false
+    }
+    if a.major != b.major { return a.major > b.major }
+    if a.minor != b.minor { return a.minor > b.minor }
+    a.patch > b.patch
+}
+
+fn json_string_field(text: str, key: str) -> Option<str> {
+    let needle = "\"${key}\""
+    let at = try { text.find(needle)? } catch { NotFound {} => return .None }
+    let rest = text[at + needle.len..]
+    let colon = try { rest.find(":")? } catch { NotFound {} => return .None }
+    let after = rest[colon + 1u64..]
+    let q1 = try { after.find("\"")? } catch { NotFound {} => return .None }
+    let val = after[q1 + 1u64..]
+    let q2 = try { val.find("\"")? } catch { NotFound {} => return .None }
+    .Some(val[0..q2].clone())
+}
+
+fn json_urls(json: str, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let needle = "\"${key}\""
+    let pos: u64 = 0u64
+    while pos < json.len {
+        let found = try { json.find_from(needle, pos)? } catch { NotFound {} => break }
+        let rest = json[found..]
+        let colon = try { rest.find(":")? } catch { NotFound {} => break }
+        let after = rest[colon + 1u64..]
+        let q1 = try { after.find("\"")? } catch { NotFound {} => break }
+        let val = after[q1 + 1u64..]
+        let q2 = try { val.find("\"")? } catch { NotFound {} => break }
+        out.push(val[0..q2].clone())
+        pos = found + colon + 1u64 + q1 + 1u64 + q2 + 1u64
+    }
+    out
+}
+
+/// Parses the GitHub Releases latest-release JSON into version and asset URLs.
+pub fn parse_release_info(json: str) -> Option<ReleaseInfo> {
+    let tag = match json_string_field(json, "tag_name") {
+        .Some(v) => v
+        .None => return .None
+    }
+    let version = if tag.starts_with("v") || tag.starts_with("V") { tag[1u64..tag.len].clone() } else { tag.clone() }
+    if parse_version(version) is .None { return .None }
+    let urls = json_urls(json, "browser_download_url")
+    let deb_url = ""
+    let rpm_url = ""
+    let sums_url = ""
+    for u in urls {
+        if u.ends_with(".deb") && deb_url.len == 0u64 {
+            deb_url = u.clone()
+        } else if u.ends_with(".rpm") && rpm_url.len == 0u64 {
+            rpm_url = u.clone()
+        } else if u.ends_with("SHA256SUMS") && sums_url.len == 0u64 {
+            sums_url = u.clone()
+        }
+    }
+    if deb_url.len == 0u64 || rpm_url.len == 0u64 || sums_url.len == 0u64 { return .None }
+    .Some(ReleaseInfo { version: version, tag: tag, deb_url: deb_url, rpm_url: rpm_url, sums_url: sums_url })
+}
+
+/// Returns the 64-char hex digest for `asset` from a SHA256SUMS file, or empty string.
+pub fn checksum_for_asset(sums: str, asset: str) -> str {
+    for raw in sums.lines() {
+        let line = raw.trim()
+        if line.len < 67u64 { continue }
+        let sp = line.find(" ") ?? line.len
+        if sp == 0u64 || sp >= line.len { continue }
+        let hash = line[0..sp].trim()
+        if hash.len != 64u64 { continue }
+        let rest = line[sp..line.len].trim()
+        let name = if rest.starts_with("*") { rest[1u64..rest.len].trim() } else { rest }
+        if name == asset { return hash.clone() }
+    }
+    ""
+}
+
+/// Chooses the system package kind from OS/package-manager detection.
+pub fn choose_package_kind(is_deb: bool, is_rpm: bool) -> str {
+    if is_deb { "deb" } else if is_rpm { "rpm" } else { "deb" }
+}
