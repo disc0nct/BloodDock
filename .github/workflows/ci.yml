@@ -34,10 +34,11 @@ jobs:
         run: |
           mkdir -p "$HOME/.blood"
           base=https://github.com/anomalyco/blood/releases/download/v0.0.22
-          curl -fsSL "$base/blood-0.0.22-linux-x86_64.tar.gz" -o /tmp/blood.tgz
+          archive=blood-0.0.22-linux-x86_64.tar.gz
+          curl -fsSL "$base/$archive" -o "/tmp/$archive"
           curl -fsSL "$base/SHA256SUMS.txt" -o /tmp/blood-sums.txt
-          (cd /tmp && grep '  blood-0.0.22-linux-x86_64.tar.gz$' blood-sums.txt | sha256sum -c -)
-          tar -xzf /tmp/blood.tgz -C "$HOME/.blood"
+          (cd /tmp && grep "  $archive\$" blood-sums.txt | sha256sum -c -)
+          tar -xzf "/tmp/$archive" -C "$HOME/.blood"
           echo "$HOME/.blood" >> "$GITHUB_PATH"
           "$HOME/.blood/blood" --version
 
