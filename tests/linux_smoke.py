@@ -473,6 +473,19 @@ class Smoke:
             time.sleep(0.1)
         return None
 
+    def wait_preview(self, timeout):
+        # Windows are mapped at the host's off-screen origin before BloodDock places them.
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            w = self.find_window("BloodDock Preview")
+            if w:
+                g = self.geometry(w)
+                if g and g.w >= 250 and g.h >= 180 and g.x >= 0 and g.y >= 0 \
+                        and g.x + g.w <= SCREEN_W and g.y + g.h <= SCREEN_H:
+                    return w, g
+            time.sleep(0.05)
+        return None, None
+
     def warp(self, x, y):
         self.x11.XWarpPointer(
             self.dpy, 0, self.root, 0, 0, 0, 0, int(x), int(y),
@@ -671,13 +684,10 @@ class Smoke:
         time.sleep(0.2)
         self.debug("hover running icon for minimized preview")
         self.warp(cx1, cy)
-        prev = self.wait_window("BloodDock Preview", 2.5)
-        self.debug(f"preview_win={prev}")
+        prev, pg = self.wait_preview(2.5)
+        self.debug(f"preview_win={prev} geom={pg and (pg.x, pg.y, pg.w, pg.h)}")
         if not prev:
-            self.fail("preview did not appear for minimized running app")
-        pg = self.geometry(prev)
-        if not pg or pg.w < 250 or pg.h < 180:
-            self.fail(f"bad preview geometry: {pg}")
+            self.fail("preview did not appear on-screen for minimized running app")
         time.sleep(0.5)
         self.preview_bright_fraction(pg, "minimized")
 
@@ -692,10 +702,9 @@ class Smoke:
 
         self.debug("hover preview and click tile to restore minimized window")
         self.warp(cx1, cy)
-        prev = self.wait_window("BloodDock Preview", 2.5)
+        prev, pg = self.wait_preview(2.5)
         if not prev:
-            self.fail("preview did not reappear for minimized running app")
-        pg = self.geometry(prev)
+            self.fail("preview did not reappear on-screen for minimized running app")
         px = pg.x + pg.w // 2
         py = pg.y + pg.h * 55 // 100
         for s in range(1, 7):
@@ -780,12 +789,9 @@ class Smoke:
         cx2 = g2.x + 45
         cy2 = g2.y + 107
         self.warp(cx2, cy2)
-        prev2 = self.wait_window("BloodDock Preview", 2.5)
+        prev2, pg2 = self.wait_preview(2.5)
         if not prev2:
-            self.fail("right-edge auto-hide preview did not appear")
-        pg2 = self.geometry(prev2)
-        if not pg2 or pg2.w < 250 or pg2.h < 180:
-            self.fail(f"bad right-edge preview geometry: {pg2}")
+            self.fail("right-edge auto-hide preview did not appear on-screen")
         px2 = pg2.x + pg2.w // 2
         py2 = pg2.y + pg2.h * 55 // 100
         for s in range(1, 7):
