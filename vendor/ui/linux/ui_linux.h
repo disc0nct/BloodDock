@@ -127,7 +127,7 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
 #define UI_RUN_OVERLAY  0x80u
 // QuadInst.flags, ImageInst.flags and StrokeInst.meta[2]: this bit puts the instance on the overlay layer.
 #define UI_FLAG_OVERLAY 4u
-#define UI_ATLAS_DIM    2048u
+#define UI_ATLAS_DIM    1024u
 #define UI_NO_CLIP      0xFFFFFFFFu
 
 // Optional AT-SPI D-Bus accessibility bridge (a11y_linux.c -> shell_linux.c).

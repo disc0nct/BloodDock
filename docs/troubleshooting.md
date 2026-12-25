@@ -95,7 +95,7 @@ On Linux Preferences is positioned with EWMH `_NET_MOVERESIZE_WINDOW`. Some wind
 
 ### Thumbnail is blank, frozen, or only updates slowly
 
-- Thumbnails refresh while the preview card is visible: up to two tiles per ~30 fps tick, rotating through the app's windows, so a single window updates at ~30 fps and many windows share the capture budget. On Linux it captures each X11 window drawable; on non-composited X11 desktops, parts of a window covered by other windows (including the preview card itself) may show stale or dark pixels. Enabling the desktop compositor gives the cleanest capture.
+- Thumbnails refresh while the preview card is visible: one tile per 50 ms tick (~20 fps), rotating through the app's windows, so a single window updates at ~20 fps and many windows share the capture budget. Capture size matches the displayed tile dimensions. On Linux it captures each X11 window drawable; on non-composited X11 desktops, parts of a window covered by other windows (including the preview card itself) may show stale or dark pixels. Enabling the desktop compositor gives the cleanest capture.
 - On Windows capture is best-effort through `PrintWindow` with a screen-DC fallback. Protected/DRM windows, some UWP apps, and minimized windows may return a blank frame or placeholder.
 - The preview card is interactive without stealing focus: clicking a tile focuses that window, clicking anywhere outside the card dismisses it, and hovering the card keeps it open while you move from the dock icon. The card fades out after the pointer leaves or after focusing a window.
 

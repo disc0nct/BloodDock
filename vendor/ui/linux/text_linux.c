@@ -1,5 +1,5 @@
 // HarfBuzz + FreeType + Fontconfig text for ui on Linux (pkg/ui/linux/text_linux.c): TextRuns
-// shaped into 32-byte GlyphInst against one R8 2048x2048 atlas in 4 subpixel bins, the same
+// shaped into 32-byte GlyphInst against one R8 UI_ATLAS_DIMxUI_ATLAS_DIM atlas in 4 subpixel bins, the same
 // instances, clip rects and layout rules metal_mac.m makes with CoreText (single lines centred on
 // their rect with an ellipsis when they overflow it, and runs taller than 2.2 lines wrapped at
 // 1.0 times the face's line height with no paragraph spacing).

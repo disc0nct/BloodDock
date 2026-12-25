@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.3.6" date="2026-12-25">
+      <description>
+        <p>Performance and memory optimization across idle scheduling, hover-preview capture/rendering, GPU/font caches, Windows window polling, and Linux capture, plus a fix so Windows hover previews dismiss when the pointer leaves.</p>
+      </description>
+    </release>
     <release version="1.3.5" date="2026-12-25">
       <description>
         <p>Adds a Preferences About tab with app, platform, toolkit, license, and project details, and moves the GitHub Release updater card there from Behavior.</p>

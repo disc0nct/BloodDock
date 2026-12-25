@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.6] - 2026-12-25
+
+### Changed
+
+- **CPU usage:** the runner now waits up to 1 s when idle instead of 250 ms; the 1 s running-app poll only raises the dock when app state changes; and Windows multi-window shells (Main + Settings) use the shared thread message queue wait instead of a 16 ms poll cap. Linux hosts with per-window wake queues poll secondary windows at 20 Hz (50 ms) rather than 62 Hz (16 ms).
+- **Hover preview cost:** previews now refresh one rotating tile per 50 ms tick (~20 fps) at the displayed tile resolution instead of two tiles per 33 ms at 296×166, rebuild tile lists/titles only when needed, redraw only when a thumbnail/title/state actually changed, and create the Preview window only while visible — closing it after fade-out releases its renderer/font resources.
+- **Memory footprint:** vendored D3D12/WGPU per-window budgets were trimmed (1024×1024 R8 glyph atlas, 2048 quads / 16384 glyphs / 512 image instances per ring slot, 1 MB DirectWrite shaped-glyph cache), cutting both idle memory and memory while Preview/Settings are open.
+- **Native capture:** Windows drops a redundant full-buffer background pass in `bd_preview_capture`; Linux reads 32-bpp LSB `XImage` pixels directly instead of calling `XGetPixel` for every sample.
+
+### Fixed
+
+- **Sticky hover preview on Windows:** `WM_MOUSELEAVE` now synthesizes a far-outside move event (matching the Linux X11 `LeaveNotify` handler), so moving the pointer off the dock fades/dismisses the preview instead of leaving it open and continuously capturing CPU/GPU work.
+- `native/dock_win.c` caches `HWND` + PID → process-exe keys between polls (invalidated on `HSHELL_WINDOWDESTROYED`) so idle polling no longer reopens every desktop process each second.
+
 ## [1.3.5] - 2026-12-25
 
 ### Added

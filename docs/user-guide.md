@@ -37,7 +37,7 @@ Previews appear only for running or open apps; closed pinned apps show no card. 
 
 The card is interactive without stealing focus. Hovering the card keeps it open and a live hover bridge lets you move from the dock icon to the card; moving away fades it out smoothly after a short grace period. Click a window tile to focus that window and fade the preview away. Clicking anywhere outside the card dismisses it immediately. The card is suppressed while the action strip, Preferences, or auto-hide is active; opening or closing Preferences clears stale hover state so a card cannot reappear while the pointer is elsewhere. Moving to another icon dismisses the current preview and resets the 350 ms delay.
 
-On Linux thumbnails are captured from X11 window drawables; on Windows they use best-effort Win32 window captures and refresh at most two tiles per ~30 fps tick so many-window previews stay smooth. Composited desktops and normal app windows give the smoothest results. See [Troubleshooting](troubleshooting.md#hover-window-preview) if a thumbnail is blank.
+On Linux thumbnails are captured from X11 window drawables; on Windows they use best-effort Win32 window captures. The preview refreshes one tile per 50 ms tick (~20 fps; a single window updates at 20 fps, multi-window apps rotate tiles and capture each at the displayed tile resolution) so many-window previews stay live without high CPU use. Composited desktops and normal app windows give the smoothest results. See [Troubleshooting](troubleshooting.md#hover-window-preview) if a thumbnail is blank.
 
 ### App action strip
 

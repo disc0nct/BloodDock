@@ -29,7 +29,7 @@ Or build the portable package:
 powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1
 ```
 
-This produces `dist\BloodDock-1.3.5-windows-x64.zip`. Extract it and run:
+This produces `dist\BloodDock-1.3.6-windows-x64.zip`. Extract it and run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
@@ -47,7 +47,7 @@ The installer copies the app to `%LOCALAPPDATA%\Programs\BloodDock`, creates a S
 - **Workspace filtering:** when **Show only the current workspace's running apps** is enabled, Windows filters running apps and overlap checks with `IVirtualDesktopManager` to the current virtual desktop.
 - **Updates and errors:** the updater lives in **Preferences → About**, which also shows BloodDock version, platform/backend, toolkit, license, and repository details. The Windows updater checks GitHub Releases, downloads the portable ZIP and `SHA256SUMS` through hidden PowerShell helpers, verifies SHA-256, extracts, replaces the install after the dock exits, and relaunches. Fatal startup errors are written to `%APPDATA%\blooddock\blooddock.log` and shown in a native dialog; already-running launches are logged without a popup.
 - **Installer:** the portable ZIP creates a Start Menu shortcut and an uninstall entry under Settings -> Apps; uninstall removes the shortcut, Startup shortcut, registry entry, and `%LOCALAPPDATA%\Programs\BloodDock`.
-- **Hover previews:** resting the pointer on a running or open app for 350 ms shows an interactive, non-activating preview card with the app name, window count, and every open window of that app as live thumbnail tiles captured best-effort through `PrintWindow` (screen-DC fallback). The grid grows columns/rows so all windows are visible at once without arrows; up to two tiles refresh per ~30 fps tick. Clicking a tile focuses that window and fades the card away; clicking anywhere outside the card dismisses it; moving away fades it out after a short hover bridge/grace. Closed pinned apps show no preview card. Minimized/hidden windows show a placeholder instead of a stale thumbnail; protected/DRM windows may show a blank thumbnail.
+- **Hover previews:** resting the pointer on a running or open app for 350 ms shows an interactive, non-activating preview card with the app name, window count, and every open window of that app as live thumbnail tiles captured best-effort through `PrintWindow` (screen-DC fallback). The grid grows columns/rows so all windows are visible at once without arrows; one tile refreshes per 50 ms tick (~20 fps, rotating for multi-window apps) at the displayed tile resolution. Clicking a tile focuses that window and fades the card away; clicking anywhere outside the card dismisses it; moving away fades it out after a short hover bridge/grace. Closed pinned apps show no preview card. Minimized/hidden windows show a placeholder instead of a stale thumbnail; protected/DRM windows may show a blank thumbnail.
 - **Attention indicators:** BloodDock registers a shell hook and tracks `HSHELL_FLASH` (for example from `FlashWindowEx`). An app with a flashing window shows a pulsing amber badge on its dock tile until the app is focused or its window closes. Clicking the tile marks the app active and clears the badge.
 - **Pinned Applications search:** the Preferences Pinned Applications tab has a search field that filters both pinned and available apps by display name or id, with a Clear button when a query is active.
 

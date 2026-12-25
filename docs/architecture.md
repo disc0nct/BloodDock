@@ -40,7 +40,7 @@ The workspace file includes the repository root and vendored UI packages. The ve
 
 - `Main` — override-redirect dock window, `FloatingPanel` with `NoKey` focus
 - `Settings` — standard Preferences window, created on demand
-- `Preview` — optional interactive borderless hover-preview card, `FloatingPanel` with `NoKey` focus; declared only while hovering or visible, hidden until the 350 ms dwell elapses, and resized reactively to the window-tile grid
+- `Preview` — optional interactive borderless hover-preview card, `FloatingPanel` with `NoKey` focus; declared only while actually visible (not during the 350 ms hover dwell or a quick hover), created off-screen, and resized reactively to the window-tile grid so its per-window GPU/renderer resources exist only while the card is open
 
 The main function opens the runner and loops on `r.next(mut s, shell, draw, on)`.
 
@@ -48,7 +48,7 @@ The main function opens the runner and loops on `r.next(mut s, shell, draw, on)`
   - `poll` every 1000 ms → `Msg.Tick`
   - `autohide` every 60 ms while auto-hide is active → `Msg.Watch`
   - `anim` every 16 ms only while `anim_active` → `Msg.AnimTick`
-  - `preview` every 33 ms only while hovering or previewing → `Msg.PreviewTick`
+  - `preview` every 50 ms only while hovering or previewing → `Msg.PreviewTick`
   - `preview_fx` every 16 ms while the preview is fading in or out → `Msg.PreviewFx`
   - `attention` every 120 ms while any app is urgent → `Msg.AttentionTick`
   - X11 pointer fd from `bd_watch_pointer` → `Msg.Watch`
@@ -113,7 +113,7 @@ Pure helpers in `dock_model.blood`:
 
 `update_preview` polls pointer presence inside the card rectangle (`bd_pointer_over_rect`) and mouse-button edges (`bd_pointer_down`): hovering the card keeps it open as a hover bridge, and moving away starts a 260 ms leave grace before the 180 ms fade. A new press outside the card dismisses it immediately (clearing hover/candidate state); a press inside lets the card handle tile clicks. `Msg.PreviewFocus(tile_idx)` resolves the tile's window id and the main loop focuses that window and fades the card away. Moving to another icon closes the current card and restarts the dwell; opening the action strip or Preferences, or hiding the dock, begins dismissal. `PreviewState.pointer_down` is reset on show/hide so stale clicks do not dismiss the next card.
 
-`Preview` is declared conditionally as a `FloatingPanel` with `NoKey` focus (not `ignores_mouse`), hidden until ready; its size comes from `preview_layout(items.len())` and updates reactively when windows open or close. On first show and every 33 ms tick, `refresh_preview` syncs tiles with the app's window list (releasing removed image ids), updates titles, captures at most two rotating tiles per tick via `bd_preview_capture`, and uploads each 296×166 rgba image with `replace_image` into that tile's own Preview-window image slot. `bd_place_preview` moves/shapes/raises the card, sized to the current layout. Minimized/hidden windows show a placeholder instead of a stale frame and release their stale image; closed pinned apps are excluded by `preview_eligible`, while a running app without an open window shows a single background/no-window placeholder card.
+`Preview` is declared as a `FloatingPanel` with `NoKey` focus (not `ignores_mouse`) only while `preview.visible` is true; its size comes from `preview_layout(items.len())` and updates reactively when windows open or close. On first show and every 50 ms tick (~20 fps), `refresh_preview` rebuilds tiles only when the app's window list actually changes (otherwise it updates in place, avoiding per-tick cloning/allocations), captures one rotating tile per tick via `bd_preview_capture` at the displayed tile's `tile_w × thumb_h` resolution, updates only that tile's title, uploads it with `replace_image` into the tile's own Preview-window image slot, and reports whether anything changed so idle/static cards do not redraw. `bd_place_preview` moves/shapes/raises the card, sized to the current layout. Minimized/hidden windows show a placeholder instead of a stale frame and release their stale image; closed pinned apps are excluded by `preview_eligible`, while a running app without an open window shows a single background/no-window placeholder card. When the fade finishes the Preview window is omitted from `shell()` and closed, releasing its renderer/font resources.
 
 On Windows the vendored D3D12 host reuses the uploaded texture when dimensions match and keeps a persistent upload staging buffer (`image_stage`) instead of allocating a new staging buffer and texture every preview frame. On Linux the vendored WGPU host mirrors that behavior: `ui_gpu_upload_image` writes into the existing slot texture through the ordered queue when dimensions match, reusing the texture, view, and bind group instead of creating a new texture per preview frame.
 
@@ -125,7 +125,16 @@ Native capture functions:
 - `bd_preview_title(win, out, cap)` — reads `_NET_WM_NAME` (UTF-8) with `WM_NAME` fallback, trims controls, and returns UTF-8 bytes
 - `bd_preview_capture(win, out, cap, w, h)` — captures the X11 window drawable with `XGetImage`, aspect-fits it into the output with a dark letterbox, returns `0` for unmapped/iconic/hidden windows, and on non-composited displays reuses the previous frame where the preview card itself obscures the window
 
-On Windows the same FFI functions use topmost `SetWindowPos`/rounded-shape placement, `GetWindowTextW` for titles, `GetCursorPos` + DPI normalization for `bd_pointer_over_rect`, and `GetAsyncKeyState` for `bd_pointer_down`, plus a best-effort `PrintWindow` capture with cached GDI target/source bitmaps and device contexts and a screen-DC `StretchBlt` fallback. Preview and Preferences placement use the dock monitor's DPI scale, and overlap checks normalize window rectangles against that scale on mixed-DPI desktops.
+On Windows the same FFI functions use topmost `SetWindowPos`/rounded-shape placement, `GetWindowTextW` for titles, `GetCursorPos` + DPI normalization for `bd_pointer_over_rect`, and `GetAsyncKeyState` for `bd_pointer_down`, plus a best-effort `PrintWindow` capture with cached GDI target/source bitmaps and device contexts and a screen-DC `StretchBlt` fallback. Preview and Preferences placement use the dock monitor's DPI scale, and overlap checks normalize window rectangles against that scale on mixed-DPI desktops. `WM_MOUSELEAVE` synthesizes a far-outside `EV_MOVE` (matching the Linux X11 `LeaveNotify` handler) so hover previews dismiss rather than staying open after the pointer leaves the dock.
+
+### Performance budget
+
+The dock avoids per-second wake work and oversized renderer allocations while preserving the same behavior:
+
+- After first placement the runner uses a 1 s idle wait; timers (`poll` 1 s, `autohide` 60 ms, `preview` 50 ms, `preview_fx` 16 ms, `attention` 120 ms) wake it early only while needed. On Windows the thread message queue wakes all windows (`MsgWaitForMultipleObjectsEx` + `QS_ALLINPUT`), so multi-window shells such as Main + Settings keep the full idle wait instead of a 16 ms poll cap; hosts with per-window wake queues poll secondary windows at 50 ms.
+- The 1 s running-app poll only raises the dock window when app state actually changed; `native/dock_win.c` caches `HWND` + PID → process-exe keys (invalidated by `HSHELL_WINDOWDESTROYED`) so it does not reopen every desktop process each poll.
+- Hover previews create the Preview window only while visible, refresh one tile per 50 ms at the displayed tile resolution, rebuild tile lists only when the window set changes, release stale image slots, and close the Preview window after fade-out so its GPU/font resources are freed.
+- The vendored D3D12 and WGPU hosts use smaller per-window budgets: 1024×1024 R8 glyph atlases, 2048 quads / 16384 glyphs / 512 image instances per ring slot, and a bounded 1 MB DirectWrite shaped-glyph cache. Linux reads 32-bpp LSB `XImage` pixels directly during capture instead of calling `XGetPixel` per sample; Windows omits a redundant background pass in `bd_preview_capture`.
 
 ### Attention indicators
 

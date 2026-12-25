@@ -577,6 +577,17 @@ static void bd_preview_rgb(XImage *im, unsigned long pixel, int *r, int *g, int 
     *b = bd_preview_chan(pixel, im->blue_mask);
 }
 
+/// Direct pixel fetch for the common 32-bpp LSB XImage path; XGetPixel is a cross-library
+/// call and dominates thumbnail scaling CPU on Xvfb/modern 24/32-bit displays.
+static unsigned long bd_preview_pixel(XImage *im, int x, int y) {
+    if (im->bits_per_pixel == 32 && im->byte_order == LSBFirst) {
+        uint32_t v = 0u;
+        memcpy(&v, im->data + (size_t)y * (size_t)im->bytes_per_line + (size_t)x * 4u, sizeof v);
+        return (unsigned long)v;
+    }
+    return XGetPixel(im, x, y);
+}
+
 static unsigned char *g_preview_prev = NULL;
 static size_t g_preview_prev_cap = 0u;
 static uint64_t g_preview_prev_win = 0u;
@@ -686,7 +697,7 @@ int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w6
                     int px = x0 + (int)(((long)sxi * (long)(x1 - x0) + nx / 2) / nx);
                     if (px >= cw) px = cw - 1;
                     if (px < 0) px = 0;
-                    unsigned long pix = XGetPixel(im, px, py);
+                    unsigned long pix = bd_preview_pixel(im, px, py);
                     int rr = 0;
                     int gg = 0;
                     int bb = 0;

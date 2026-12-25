@@ -1,7 +1,7 @@
 // Owned DirectWrite grayscale R8 text engine for ui on Windows (pkg/ui/win/text_win.c):
 // - IDWriteFactory3::CreateGlyphRunAnalysis with DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC,
 //   DWRITE_GRID_FIT_MODE_ENABLED, DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE, and
-//   CreateAlphaTexture(DWRITE_TEXTURE_ALIASED_1x1) feeding a 2048x2048 R8 shelf atlas
+//   CreateAlphaTexture(DWRITE_TEXTURE_ALIASED_1x1) feeding a UI_ATLAS_DIMxUI_ATLAS_DIM R8 shelf atlas
 //   with 4 quarter-pixel horizontal subbins (subbin * 0.25f).
 // - 1:1 logical pixel sizing: fontEmSize = (size_milli / 16.0f) * scale, pixelsPerDip = 1.0f
 //   (never scaled by 96/72).
@@ -45,11 +45,11 @@ _Static_assert(FACE_ID_CAP >= UI_FACE_SLOTS && FACE_ID_CAP <= 0x3FFFu, "face_cac
 #define SCRIPT_CAP            128u
 #define UI_CLUSTER_SPACE      0x80000000u
 
-// Bounded <= 4 MB shaped-glyph + width cache (~3.59 MB total footprint).
-#define SHAPE_CACHE_BITS      11u
+// Bounded <= 1 MB shaped-glyph + width cache (~0.95 MB total footprint).
+#define SHAPE_CACHE_BITS      9u
 #define SHAPE_CACHE_SLOTS     (1u << SHAPE_CACHE_BITS)
-#define SHAPE_CACHE_GLYPH_CAP 98304u
-#define SHAPE_CACHE_TEXT_CAP  524288u
+#define SHAPE_CACHE_GLYPH_CAP 24576u
+#define SHAPE_CACHE_TEXT_CAP  131072u
 #define SHAPE_CACHE_PROBES    16u
 
 #define DW_RELEASE(p) do { if (p) { (p)->lpVtbl->Release(p); (p) = NULL; } } while (0)
@@ -145,7 +145,7 @@ struct UiText {
     DWRITE_GLYPH_OFFSET             *sh_offs;
     uint32_t                         sh_glyph_cap;
 
-    // Bounded <= 4 MB shaped-glyph + width cache.
+    // Bounded <= 1 MB shaped-glyph + width cache.
     ShapeCacheEntry       *sc_entries;
     ShapedGlyph           *sc_glyphs;
     uint8_t               *sc_text;

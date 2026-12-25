@@ -34,7 +34,7 @@ static inline uint32_t ui_win_sanitize_caller_face(uint32_t face) {
 #define UI_RUN_OVERLAY       0x80u
 // QuadInst.flags, ImageInst.flags, TriInst.meta[1], and StrokeInst.meta[2] overlay bit.
 #define UI_FLAG_OVERLAY      4u
-#define UI_ATLAS_DIM         2048u
+#define UI_ATLAS_DIM         1024u
 #ifndef UI_NO_CLIP
 #define UI_NO_CLIP           0xFFFFFFFFu
 #endif

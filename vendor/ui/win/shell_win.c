@@ -3,7 +3,7 @@
 // - pkg/ui/ui_host_table.h (Win32 SRWLOCK + CONDITION_VARIABLE 16-slot ABA-safe handle table)
 // - pkg/ui/ui_ime.h (RFC-3629 UTF-8 clamping + UiImeCommitQueue FIFO)
 // - pkg/ui/win/d3d12_win.c (owned D3D12 renderer + offline signed DXIL)
-// - pkg/ui/win/text_win.c (DirectWrite R8 2048x2048 subpixel glyph atlas)
+// - pkg/ui/win/text_win.c (DirectWrite R8 UI_ATLAS_DIMxUI_ATLAS_DIM subpixel glyph atlas)
 // - pkg/ui/win/uia_win.c (C23 UI Automation COM provider)
 // - DirectComposition (tear-free SwapChainForComposition + DWM Mica/Acrylic & immersive dark mode)
 // - Per-Monitor V2 DPI, IMM32 IME, Win32 keyboard/mouse/scroll/cursor/clipboard/hotkeys,
@@ -1263,6 +1263,15 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_MOUSELEAVE:
             s->mouse_tracked = false;
+            // Match the Linux X11 host: synthesize a far-outside move so hover/leave handlers
+            // (and the dock's hover preview) dismiss instead of sticking after the pointer leaves.
+            (void)push_event_shell(s, (HostEvent){
+                .kind = EV_MOVE,
+                .mods = win_current_mods(),
+                .a = clamp_fp16(-100000.0),
+                .b = clamp_fp16(-100000.0),
+                .t_ns = mono_ns(),
+            });
             return 0;
 
         case WM_LBUTTONDOWN:

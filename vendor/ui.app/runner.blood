@@ -1195,9 +1195,11 @@ priv fn compute_wait_ms<WinId, Msg>(r: ui.app.Runner<WinId, Msg>) -> u64 {
     } else {
         r.idle_wait_ms
     }
-    // Cap multi-window wait so secondary windows without a shared wake queue do not stall indefinitely.
-    if r.live.len() > 1u64 && cap > ui.app.ACTIVE_WAIT_MS {
-        cap = ui.app.ACTIVE_WAIT_MS
+    // Windows hosts wait on the shared thread message queue (MsgWaitForMultipleObjectsEx with
+    // QS_ALLINPUT), so secondary windows wake the loop immediately without a poll cap. Hosts
+    // with per-window wake queues still poll secondary windows, but at a 20 Hz idle cadence.
+    if std.os.target_os() != 2u8 && r.live.len() > 1u64 && cap > ui.app.MULTI_WINDOW_IDLE_WAIT_MS {
+        cap = ui.app.MULTI_WINDOW_IDLE_WAIT_MS
     }
     let best = ui.Wakeup.wait_ms(r.sh.wakeup(), r.now_ns(), cap)
     let i: u64 = 0u64

@@ -3,8 +3,6 @@ namespace blooddock
 const DOCK_TITLE: str = "BloodDock"
 const SETTINGS_TITLE: str = "BloodDock Settings"
 const PREVIEW_TITLE: str = "BloodDock Preview"
-const PREVIEW_THUMB_W: u64 = 296u64
-const PREVIEW_THUMB_H: u64 = 166u64
 const PREVIEW_RADIUS: i32 = 16i32
 const FOOT_H: f32 = 8.0
 const POLL_MS: i64 = 1000
@@ -370,12 +368,12 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
         focus: ui.PanelFocus.NoKey
     }
     sh.window_with(.Main, DOCK_TITLE, ui.app.WindowSpec { kind: main_kind })
-    if s.preview.visible || s.preview.candidate >= 0i64 || s.hover_on {
-        let pl = preview_layout(if s.preview.visible { s.preview.items.len() } else { 0u64 })
+    if s.preview.visible {
+        let pl = preview_layout(s.preview.items.len())
         let pk = ui.app.WindowKind.FloatingPanel {
             size: ui.app.Size.new(pl.card_w, pl.card_h)
             focus: ui.PanelFocus.NoKey
-            visible: s.preview.visible
+            visible: true
         }
         sh.window_with(.Preview, PREVIEW_TITLE, ui.app.WindowSpec { kind: pk })
     }
@@ -1513,104 +1511,133 @@ fn hide_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.WindowH
     s.preview.hide()
 }
 
-fn refresh_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.WindowHost, X11Dock } {
+fn refresh_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) -> bool needs { ui.WindowHost, X11Dock } {
     if s.preview.app < 0i64 || s.preview.app.to_u64() >= s.apps.len() {
         hide_preview(mut r, mut s)
-        return
+        return true
     }
     let idx = s.preview.app.to_u64()
-    let windows = s.apps[idx].windows.clone()
-    let next: Vec<PreviewItem> = []
-    for i in 0..windows.len() {
-        let wid = windows[i]
-        let found: i64 = -1i64
-        for j in 0..s.preview.items.len() {
-            if s.preview.items[j].win == wid {
-                found = j.to_i64()
+    let n_windows = s.apps[idx].windows.len()
+    let same = n_windows == s.preview.items.len()
+    if same {
+        for i in 0..n_windows {
+            if s.apps[idx].windows[i] != s.preview.items[i].win {
+                same = false
                 break
             }
         }
-        if found >= 0i64 {
-            let j = found.to_u64()
-            next.push(PreviewItem {
-                win: wid
-                title: s.preview.items[j].title.clone()
-                placeholder: s.preview.items[j].placeholder.clone()
-                has_frame: s.preview.items[j].has_frame
-                img: s.preview.items[j].img
-            })
-        } else {
-            next.push(PreviewItem.new(wid))
-        }
     }
-    let stale: Vec<ui.ImageId> = []
-    for j in 0..s.preview.items.len() {
-        let wid = s.preview.items[j].win
-        let keep = for i in 0..windows.len() {
-            if windows[i] == wid { break true }
-        } else {
-            false
-        }
-        if !keep {
-            let id = s.preview.items[j].img
-            if !id.is_none() { stale.push(id) }
-        }
-    }
-    s.preview.items = next
-    release_preview_images(mut r, stale)
-    let n = s.preview.items.len()
-    if n == 0u64 { return }
-
-    for i in 0..n {
-        let wid = s.preview.items[i].win
-        let tbuf: [u8; 512] = [0u8; 512]
-        let tn = X11Dock.bd_preview_title(wid, mut tbuf)
-        if tn > 0 {
-            let parsed = std.text.from_utf8_slice(tbuf[0..tn.to_u64()]) catch { std.Malformed { .. } => "Untitled window" }
-            s.preview.items[i].title = parsed.trim().clone()
-        } else if s.preview.items[i].title.len == 0u64 {
-            s.preview.items[i].title = "Untitled window"
-        }
-    }
-
-    // Refresh at most two tiles per tick so many-window apps keep a smooth frame rate;
-    // the cursor rotates to give every tile live updates.
-    let per_tick: u64 = 2u64
-    let cap_n = if n < per_tick { n } else { per_tick }
-    for k in 0..cap_n {
-        let i = (s.preview.capture_cursor + k) % n
-        let wid = s.preview.items[i].win
-        let thumb: [u8; 196544] = [0u8; 196544]
-        let cap_ok = X11Dock.bd_preview_capture(wid, mut thumb, PREVIEW_THUMB_W, PREVIEW_THUMB_H) == 1i32
-        if cap_ok && r.is_open(.Preview) {
-            let old_id = s.preview.items[i].img
-            let new_id = ui.ImageId.none()
-            let bytes: [u8] = thumb[0..196544u64]
-            let ok = r.with_window(.Preview, |mut sh| {
-                new_id = sh.replace_image(old_id, bytes, PREVIEW_THUMB_W, PREVIEW_THUMB_H)
-            })
-            if ok && !new_id.is_none() {
-                s.preview.items[i].img = new_id
-                s.preview.items[i].has_frame = true
-                s.preview.items[i].placeholder = ""
+    let changed = false
+    if !same {
+        let windows = s.apps[idx].windows.clone()
+        let next: Vec<PreviewItem> = []
+        for i in 0..windows.len() {
+            let wid = windows[i]
+            let found: i64 = -1i64
+            for j in 0..s.preview.items.len() {
+                if s.preview.items[j].win == wid {
+                    found = j.to_i64()
+                    break
+                }
+            }
+            if found >= 0i64 {
+                let j = found.to_u64()
+                next.push(PreviewItem {
+                    win: wid
+                    title: s.preview.items[j].title.clone()
+                    placeholder: s.preview.items[j].placeholder.clone()
+                    has_frame: s.preview.items[j].has_frame
+                    img: s.preview.items[j].img
+                })
             } else {
-                s.preview.items[i].img = ui.ImageId.none()
-                s.preview.items[i].has_frame = false
-                s.preview.items[i].placeholder = "Preview unavailable"
+                next.push(PreviewItem.new(wid))
             }
-        } else {
-            let old_id = s.preview.items[i].img
-            if !old_id.is_none() {
-                let gone: Vec<ui.ImageId> = []
-                gone.push(old_id)
-                release_preview_images(mut r, gone)
+        }
+        let stale: Vec<ui.ImageId> = []
+        for j in 0..s.preview.items.len() {
+            let wid = s.preview.items[j].win
+            let keep = for i in 0..windows.len() {
+                if windows[i] == wid { break true }
+            } else {
+                false
             }
-            s.preview.items[i].img = ui.ImageId.none()
-            s.preview.items[i].has_frame = false
-            s.preview.items[i].placeholder = "Minimized or hidden"
+            if !keep {
+                let id = s.preview.items[j].img
+                if !id.is_none() { stale.push(id) }
+            }
+        }
+        s.preview.items = next
+        release_preview_images(mut r, stale)
+        s.preview.capture_cursor = 0u64
+        changed = true
+    }
+    let n = s.preview.items.len()
+    if n == 0u64 || !r.is_open(.Preview) { return changed }
+
+    // One tile per tick, preferring tiles without a frame yet, then rotating.
+    let pick = s.preview.capture_cursor % n
+    for k in 0..n {
+        let cand = (s.preview.capture_cursor + k) % n
+        if s.preview.items[cand].img.is_none() {
+            pick = cand
+            break
         }
     }
-    s.preview.capture_cursor = (s.preview.capture_cursor + cap_n) % n
+    let wid = s.preview.items[pick].win
+    let tbuf: [u8; 512] = [0u8; 512]
+    let tn = X11Dock.bd_preview_title(wid, mut tbuf)
+    if tn > 0 {
+        let parsed = std.text.from_utf8_slice(tbuf[0..tn.to_u64()]) catch { std.Malformed { .. } => "Untitled window" }
+        let title = parsed.trim().clone()
+        if s.preview.items[pick].title != title {
+            s.preview.items[pick].title = title
+            changed = true
+        }
+    } else if s.preview.items[pick].title.len == 0u64 {
+        s.preview.items[pick].title = "Untitled window"
+        changed = true
+    }
+
+    let layout = preview_layout(n)
+    let cap_w = layout.tile_w.to_u64()
+    let cap_h = layout.thumb_h.to_u64()
+    let cap_bytes = cap_w * cap_h * 4u64
+    let thumb: [u8; 196544] = [0u8; 196544]
+    let cap_ok = X11Dock.bd_preview_capture(wid, mut thumb, cap_w, cap_h) == 1i32
+    if cap_ok {
+        let old_id = s.preview.items[pick].img
+        let new_id = ui.ImageId.none()
+        let bytes: [u8] = thumb[0..cap_bytes]
+        let ok = r.with_window(.Preview, |mut sh| {
+            new_id = sh.replace_image(old_id, bytes, cap_w, cap_h)
+        })
+        if ok && !new_id.is_none() {
+            s.preview.items[pick].img = new_id
+            if !s.preview.items[pick].has_frame || s.preview.items[pick].placeholder.len > 0u64 {
+                changed = true
+                s.preview.items[pick].has_frame = true
+                s.preview.items[pick].placeholder = ""
+            }
+        } else if s.preview.items[pick].has_frame || s.preview.items[pick].placeholder != "Preview unavailable" {
+            s.preview.items[pick].img = ui.ImageId.none()
+            s.preview.items[pick].has_frame = false
+            s.preview.items[pick].placeholder = "Preview unavailable"
+            changed = true
+        }
+    } else if s.preview.items[pick].has_frame || s.preview.items[pick].placeholder != "Minimized or hidden" {
+        let old_id = s.preview.items[pick].img
+        if !old_id.is_none() {
+            let gone: Vec<ui.ImageId> = []
+            gone.push(old_id)
+            release_preview_images(mut r, gone)
+        }
+        s.preview.items[pick].img = ui.ImageId.none()
+        s.preview.items[pick].has_frame = false
+        s.preview.items[pick].placeholder = "Minimized or hidden"
+        changed = true
+    }
+    s.preview.capture_cursor = (pick + 1u64) % n
+    changed
 }
 
 fn preview_card_at(s: State, card_w: f32, card_h: f32) -> PreviewPos {
@@ -1645,8 +1672,8 @@ fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State, win_id: u64) nee
     s.preview.due = false
     let fx_tick = s.preview.fx_due
     s.preview.fx_due = false
-    if !r.is_open(.Preview) {
-        if s.preview.visible { hide_preview(mut r, mut s) }
+    if s.preview.visible && !r.is_open(.Preview) {
+        hide_preview(mut r, mut s)
         return
     }
     let now = ui.WindowHost.now_ns()
@@ -1711,8 +1738,9 @@ fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State, win_id: u64) nee
         }
         if s.preview.next_ns == 0u64 || now >= s.preview.next_ns {
             s.preview.next_ns = now + preview_refresh_ms() * 1_000_000u64
-            refresh_preview(mut r, mut s)
-            r.invalidate(.Preview)
+            if refresh_preview(mut r, mut s) {
+                r.invalidate(.Preview)
+            }
         }
         place_preview_now(mut s)
         return
@@ -1741,7 +1769,7 @@ fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State, win_id: u64) nee
     if want_idx < 0i64 { return }
     if preview_dwell_ready(now, s.preview.since_ns) {
         s.preview.show(want_idx, now)
-        refresh_preview(mut r, mut s)
+        let _ = refresh_preview(mut r, mut s)
         place_preview_now(mut s)
         s.preview.next_ns = now + preview_refresh_ms() * 1_000_000u64
         r.invalidate(.Preview)
@@ -2030,7 +2058,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                         }
                         r.invalidate(.Main)
                         s.placed = true
-                        r.set_idle_wait_ms(250u64)
+                        r.set_idle_wait_ms(1000u64)
                     }
                 } else {
                     let action = s.pending
@@ -2119,7 +2147,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                     if s.poll_due {
                         s.poll_due = false
                         let old_len = s.apps.len()
-                        if refresh_running(mut s.apps, s.available, wayland && !s.settings.workspace_only) {
+                        let apps_changed = refresh_running(mut s.apps, s.available, wayland && !s.settings.workspace_only)
+                        if apps_changed {
                             if s.apps.len() != old_len && s.menu_app >= 0i64 {
                                 s.menu_app = -1i64
                                 s.menu_age = 0u64
@@ -2138,7 +2167,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                             if X11Dock.bd_platform() != 2i32 { restart_dock() }
                             r.request_quit()
                         }
-                        raise_window(win_id)
+                        if apps_changed { raise_window(win_id) }
                     }
                     if s.watch_due {
                         s.watch_due = false

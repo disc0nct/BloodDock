@@ -496,6 +496,55 @@ static void attention_add(HWND h) {
     }
 }
 
+// Process-exe keys are stable for a top-level window's lifetime; cache them so the 1 s
+// running-app poll does not reopen every process on the desktop each time.
+#define BD_MAX_WIN_KEYS 128
+typedef struct {
+    HWND hwnd;
+    DWORD pid;
+    char key[128];
+} WinKeyEntry;
+static WinKeyEntry g_win_keys[BD_MAX_WIN_KEYS];
+static int g_win_next = 0;
+
+static const char *winkey_get(HWND h, DWORD pid) {
+    if (!h) return NULL;
+    for (int i = 0; i < BD_MAX_WIN_KEYS; i++) {
+        if (g_win_keys[i].hwnd == h && g_win_keys[i].pid == pid && g_win_keys[i].key[0]) {
+            return g_win_keys[i].key;
+        }
+    }
+    return NULL;
+}
+
+static void winkey_put(HWND h, DWORD pid, const char *key) {
+    if (!h || !key || !key[0]) return;
+    int slot = -1;
+    for (int i = 0; i < BD_MAX_WIN_KEYS; i++) {
+        if (g_win_keys[i].hwnd == h) { slot = i; break; }
+        if (slot < 0 && !g_win_keys[i].hwnd) slot = i;
+    }
+    if (slot < 0) {
+        slot = g_win_next % BD_MAX_WIN_KEYS;
+        g_win_next++;
+    }
+    g_win_keys[slot].hwnd = h;
+    g_win_keys[slot].pid = pid;
+    snprintf(g_win_keys[slot].key, sizeof g_win_keys[slot].key, "%s", key);
+}
+
+static void winkey_remove(HWND h) {
+    if (!h) return;
+    for (int i = 0; i < BD_MAX_WIN_KEYS; i++) {
+        if (g_win_keys[i].hwnd == h) {
+            g_win_keys[i].hwnd = NULL;
+            g_win_keys[i].pid = 0u;
+            g_win_keys[i].key[0] = '\0';
+            return;
+        }
+    }
+}
+
 static LRESULT CALLBACK shell_hook_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (g_shell_hook_msg != 0u && msg == g_shell_hook_msg) {
         HWND target = (HWND)lp;
@@ -505,6 +554,7 @@ static LRESULT CALLBACK shell_hook_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
                    || wp == (HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT)
                    || wp == HSHELL_WINDOWDESTROYED) {
             attention_remove(target);
+            if (wp == HSHELL_WINDOWDESTROYED) winkey_remove(target);
         }
         return 0;
     }
@@ -552,7 +602,17 @@ static BOOL CALLBACK query_proc(HWND hwnd, LPARAM lp) {
         uwp_title_key(title, key, sizeof key);
         key_ok = key[0] != '\0';
     }
-    if (!key_ok && !process_exe_key(pid, key, sizeof key, NULL, 0u)) return TRUE;
+    if (!key_ok) {
+        const char *cached = winkey_get(hwnd, pid);
+        if (cached) {
+            snprintf(key, sizeof key, "%s", cached);
+            key_ok = key[0] != '\0';
+        } else if (process_exe_key(pid, key, sizeof key, NULL, 0u)) {
+            winkey_put(hwnd, pid, key);
+            key_ok = 1;
+        }
+    }
+    if (!key_ok) return TRUE;
     if (strcmp(key, "blooddock") == 0) return TRUE;
     if (ctx->used + 160u >= ctx->cap) return FALSE;
     int urgent = attention_has(hwnd) ? 1 : 0;
@@ -1887,12 +1947,8 @@ int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w6
     int ww = wr.right - wr.left;
     int wh = wr.bottom - wr.top;
     if (ww <= 0 || wh <= 0) return 0;
-    for (size_t i = 0u; i < (size_t)tw * (size_t)th; i++) {
-        out[i * 4u] = 10u;
-        out[i * 4u + 1u] = 12u;
-        out[i * 4u + 2u] = 18u;
-        out[i * 4u + 3u] = 255u;
-    }
+    // The target bitmap is filled below; the output buffer is only read after a successful
+    // capture, so it does not need an extra background pass here.
     if (!preview_gdi_ensure() || !preview_gdi_prepare_target(tw, th)
         || !preview_gdi_prepare_source(ww, wh)) return 0;
     RECT dest = {0, 0, tw, th};

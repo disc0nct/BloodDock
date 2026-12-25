@@ -702,8 +702,8 @@ pub struct PreviewPos {
 /// Hover dwell (milliseconds) before the window-preview card appears.
 pub fn preview_delay_ms() -> u64 { 350u64 }
 
-/// Live thumbnail refresh period (milliseconds) while the preview card is visible (~30 fps).
-pub fn preview_refresh_ms() -> u64 { 33u64 }
+/// Live thumbnail refresh period (milliseconds) while the preview card is visible (20 fps; one tile per tick).
+pub fn preview_refresh_ms() -> u64 { 50u64 }
 
 /// True once `now_ns` is at least 350 ms after a non-zero hover start time.
 pub fn preview_dwell_ready(now_ns: u64, since_ns: u64) -> bool {

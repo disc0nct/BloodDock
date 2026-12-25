@@ -38,13 +38,13 @@
 
 #define RING_COUNT         3u
 #define SWAPCHAIN_BUFFERS  3u
-#define MAX_QUADS          4096u
+#define MAX_QUADS          2048u
 #define MAX_TRIS           4096u
-#define MAX_GLYPHS         32768u
+#define MAX_GLYPHS         16384u
 #define MAX_CLIPS          16384u
 _Static_assert(MAX_CLIPS == UI_CLIP_CAP, "MAX_CLIPS must match ui_clips.h UI_CLIP_CAP");
 #define MAX_STROKES        4096u
-#define MAX_IMAGE_INSTS    1024u
+#define MAX_IMAGE_INSTS    512u
 #define MAX_IMAGES         256u
 #define MAX_IMAGE_DIM      16384u
 
@@ -986,7 +986,7 @@ static bool create_gpu_objects(UiGpu *g) {
         write_buf_srv(dev, g->ring_buf, base + g->off_images,  MAX_IMAGE_INSTS, sizeof(ImageInst),   srv_cpu(g, s + 5u));
     }
 
-    // 4. R8 2048x2048 glyph atlas texture + upload buffer.
+    // 4. R8 UI_ATLAS_DIMxUI_ATLAS_DIM glyph atlas texture + upload buffer.
     g->atlas_tex = create_tex2d(dev, UI_ATLAS_DIM, UI_ATLAS_DIM, DXGI_FORMAT_R8_UNORM, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, NULL);
     g->atlas_upload = create_buffer(dev, D3D12_HEAP_TYPE_UPLOAD, (uint64_t)UI_ATLAS_DIM * UI_ATLAS_DIM, D3D12_RESOURCE_STATE_GENERIC_READ);
     if (!g->atlas_tex || !g->atlas_upload) return false;
@@ -1592,7 +1592,7 @@ uint64_t ui_gpu_render(
         barrier_transition(g->cmd, rt_res, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
 
-    // Upload dirty glyph atlas rows (2048 is already a multiple of 256-byte row pitch).
+    // Upload dirty glyph atlas rows (UI_ATLAS_DIM is a multiple of 256-byte row pitch).
     uint32_t dy0 = 0u, dy1 = 0u;
     bool atlas_dirty = ui_text_take_dirty(g->text, &dy0, &dy1);
     if (atlas_dirty && dy1 > dy0) {

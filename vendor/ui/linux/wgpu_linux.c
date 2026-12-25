@@ -40,13 +40,13 @@ UI_LINUX_DEP_LIB("wgpu_native");
 #include "shaders_wgsl.h"
 #include "../ui_clips.h"
 
-#define MAX_QUADS       4096u
+#define MAX_QUADS       2048u
 #define MAX_TRIS        4096u
 #define MAX_STROKES     4096u
-#define MAX_GLYPHS      32768u
+#define MAX_GLYPHS      16384u
 #define MAX_CLIPS       16384u
 _Static_assert(MAX_CLIPS == UI_CLIP_CAP, "MAX_CLIPS must match ui_clips.h UI_CLIP_CAP");
-#define MAX_IMAGE_INSTS 1024u
+#define MAX_IMAGE_INSTS 512u
 // Image ids are 1..MAX_IMAGES; 0 names none.
 #define MAX_IMAGES      256u
 #define MAX_IMAGE_DIM   16384u
