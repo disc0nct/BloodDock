@@ -2,7 +2,7 @@
 # Run from PowerShell 7 or Windows PowerShell 5.1 in the repository root:
 #   powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1
 param(
-    [string]$Version = "1.2.1",
+    [string]$Version = "1.3.0",
     [string]$Blood = "blood",
     [string]$Dist = "dist"
 )
@@ -37,6 +37,7 @@ foreach ($f in @("README.md", "CHANGELOG.md", "LICENSE")) {
     Copy-Item (Join-Path $Root $f) (Join-Path $stage $f)
 }
 Copy-Item (Join-Path $PSScriptRoot "install-windows.ps1") (Join-Path $stage "install-windows.ps1")
+Set-Content -Path (Join-Path $stage "version.txt") -Value $Version -Encoding Ascii
 
 $distDir = Join-Path $Root $Dist
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null

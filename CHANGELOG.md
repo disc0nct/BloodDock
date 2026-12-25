@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.3.0] - 2026-12-25
+
+### Added
+
+- Windows in-app updater: checks the latest GitHub release, selects the Windows ZIP, downloads it with `SHA256SUMS` through hidden PowerShell helpers, verifies the SHA-256, extracts it, replaces the running install after exit, and relaunches BloodDock.
+- Windows UWP/Microsoft Store app discovery from the `AppsFolder` shell namespace, limited to packaged apps with stable title-based stems, per-item shell icons, `shell:AppsFolder` launching, and window-title matching for running indicators; desktop Start Menu apps keep executable-based deduplication.
+- Windows workspace filtering using `IVirtualDesktopManager`, so workspace-only mode now filters running apps and overlap checks on Windows.
+- Drag-to-reorder pinned dock icons (persisted to `apps.conf`) and Up/Down reorder buttons in Preferences -> Pinned Applications.
+- Optional Linux SVG icon fallback via `rsvg-convert` when an icon theme only ships SVG artwork.
+- Linux live smoke test (`tests/linux_smoke.sh`) using Xvfb, xfwm4, lavapipe, xterm, and real window/preview inspection, plus a GitHub Actions CI workflow for Linux (check, test, build, packages, smoke) and Windows (check, test, build, subsystem check).
+
+### Changed
+
+- Windows Start-at-login creates a Startup `BloodDock.lnk` shortcut via `IShellLinkW` instead of a `BloodDock.cmd` script; legacy `.cmd` files are removed on toggle.
+- Windows installer writes `version.txt`, registers an uninstall entry, copies an uninstaller, discovers `BloodDock.exe` regardless of extracted folder name, and stops a running dock before replacing files; `-Uninstall` removes shortcuts, registry entry, and install folder.
+- Windows hover-preview capture now reuses cached GDI bitmaps/DCs and updates existing D3D12 textures in place instead of reallocating capture buffers and GPU textures each frame.
+- Windows mixed-DPI handling normalizes overlap checks and preview/settings placement against the dock monitor scale.
+- Fatal startup errors are appended to `%APPDATA%\blooddock\blooddock.log`, and Windows shows a native error dialog; "already running" is logged without a popup.
+- Extracted preview presentation state into the deep `dock_preview.blood` module (`PreviewState`) and added pure drag-target and preview-state tests (27 tests total).
+- Fixed the vendored UI sealed-field reads and added `blood-lint.json` allowlist entries for `clone_in_loop` and `unwired_export`, so `blood lint` passes.
+- Opening the action strip or Preferences now clears hover and preview state, so a stale preview card no longer reappears after Preferences closes with the pointer elsewhere.
+
 ## [1.2.1] - 2026-12-25
 
 ### Fixed

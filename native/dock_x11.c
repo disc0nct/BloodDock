@@ -36,6 +36,13 @@ int bd_set_workspace_only(int on) {
 int bd_platform(void) { return 1; }
 int bd_win_apps(unsigned char *out, size_t cap) { (void)out; (void)cap; return 0; }
 int bd_win_launch_file(void) { return 0; }
+int bd_win_message_box(const unsigned char *title, size_t title_len,
+                       const unsigned char *msg, size_t msg_len) {
+    (void)title; (void)title_len; (void)msg; (void)msg_len;
+    return 0;
+}
+int bd_win_autostart_set(int enabled) { (void)enabled; return 0; }
+int bd_win_autostart_enabled(void) { return 0; }
 
 static int bd_ignore_xerror(Display *d, XErrorEvent *ev) {
     (void)d;

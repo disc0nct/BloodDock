@@ -1,0 +1,54 @@
+namespace blooddock
+
+/// Presentation state for the floating hover-preview card. Pure data + lifecycle helpers;
+/// capture timing and UI side effects stay in main.blood.
+pub struct PreviewState {
+    pub visible: bool
+    pub due: bool
+    pub app: i64
+    pub candidate: i64
+    pub since_ns: u64
+    pub next_ns: u64
+    pub target: u64
+    pub title: str
+    pub placeholder: str
+    pub has_frame: bool
+    pub img: ui.ImageId
+    pub placed: bool
+    pub pos_x: f32
+    pub pos_y: f32
+}
+
+pub fn PreviewState.new() -> PreviewState {
+    PreviewState {
+        visible: false
+        due: false
+        app: -1i64
+        candidate: -1i64
+        since_ns: 0u64
+        next_ns: 0u64
+        target: 0u64
+        title: ""
+        placeholder: ""
+        has_frame: false
+        img: ui.ImageId.none()
+        placed: false
+        pos_x: 0.0
+        pos_y: 0.0
+    }
+}
+
+/// Clears the card and its per-frame presentation state while keeping the candidate selection
+/// fields owned by update_preview reset through explicit callers.
+pub fn PreviewState.hide(mut p: PreviewState) {
+    p.visible = false
+    p.app = -1i64
+    p.target = 0u64
+    p.has_frame = false
+    p.title = ""
+    p.placeholder = ""
+    p.placed = false
+    p.pos_x = 0.0
+    p.pos_y = 0.0
+    p.next_ns = 0u64
+}

@@ -8,6 +8,7 @@ The repository builds with the Blood toolchain and a local native dependency bun
 source dev-env.sh
 blood check blooddock.main
 blood test dock_model_tests.blood
+blood lint
 blood build blooddock.main -o BloodDock --release
 ./run.sh
 ```
@@ -15,8 +16,10 @@ blood build blooddock.main -o BloodDock --release
 `blood check` and `blood test` can be slow under emulated environments; a passing test summary looks like:
 
 ```text
-ok listed=0 picked=25 executed=25 passed=25 failed=0 skipped=0 refused=0
+ok listed=0 picked=27 executed=27 passed=27 failed=0 skipped=0 refused=0
 ```
+
+`blood lint` exits 0 with advisory lints; warnings are treated as failures by the project's release gate.
 
 Run `./install.sh` to expose a source build in the desktop menu and `~/.local/bin/BloodDock`.
 
@@ -33,18 +36,29 @@ Run `./install.sh` to expose a source build in the desktop menu and `~/.local/bi
 - auto-fit spacing/icon shrink rules and 20 px floor
 - updater restart background command shape
 - Windows app line parsing and default first-run pins
-- updater version comparison, release metadata parsing, checksum parsing, and package-kind choice
+- updater version comparison, release metadata parsing (including the Windows ZIP asset), `update_asset_url` platform selection, checksum parsing, and package-kind choice
 - hide-delay nanosecond conversion
 - autostart desktop-entry generation and enabled-state parsing
 - hover-preview dwell timing, running-app eligibility, active/first window selection, and four-edge card placement/clamping
+- `PreviewState` reset behavior and drag-to-reorder target clamping
 
-Keep new pure logic in `dock_settings.blood` or `dock_model.blood` so it can be unit-tested. UI and X11 behavior are validated with a virtual X server:
+Keep new pure logic in `dock_settings.blood`, `dock_model.blood`, or `dock_preview.blood` so it can be unit-tested. UI and X11 behavior are validated with a virtual X server:
 
 ```sh
 Xvfb :99 -screen 0 1366x768x24 &
 DISPLAY=:99 xfwm4 --compositor=off &
 env DISPLAY=:99 XDG_CONFIG_HOME=/tmp/blooddock-test ./run.sh
 ```
+
+### Linux live smoke test and CI
+
+`tests/linux_smoke.sh [binary]` runs `tests/linux_smoke.py` against a real Linux binary with Xvfb, xfwm4, xterm, and the lavapipe software Vulkan ICD when available. It verifies dock placement, transparent rounded corners, no preview for a closed pinned app, a live preview card for a running app, and preview hiding on hover-out. Run it with:
+
+```sh
+bash tests/linux_smoke.sh ./BloodDock
+```
+
+The server build environment runs Blood under QEMU (`-cpu max`) because the host lacks AVX2/BMI2; first-frame shader compilation under lavapipe can take several seconds, so the smoke test waits up to 60 s for dock placement. `.github/workflows/ci.yml` runs `blood check`, `blood test`, `blood build`, packaging, and the live smoke test on Ubuntu, plus check/test/build and a Windows GUI-subsystem check on `windows-latest`.
 
 Useful checks in the virtual display: placement on all four edges, hide/show animation progress and overshoot, auto-hide delay and trigger widths, vertical action strip width (`144 px` when open), workspace filtering across EWMH desktops, dock-size/auto-fit geometry, Preferences live preview, hover-preview dwell/card placement across all four edges, and updater check/download flow against a local fixture server with a fake `pkexec` in `PATH`.
 
@@ -81,9 +95,11 @@ source dev-env.sh
 
 Hover-preview native hooks are `bd_place_preview` (move/shape/raise and click-through the borderless preview window), `bd_preview_title` (UTF-8 window title), and `bd_preview_capture` (RGBA thumbnail of a window drawable). `bd_place_preview` must never activate the window; on X11 it applies an empty `ShapeInput` region and on Windows the UI host sets `WS_EX_TRANSPARENT`/no-activate for the preview panel.
 
+Windows-only hooks (`bd_win_message_box`, `bd_win_autostart_set`, `bd_win_autostart_enabled`) have safe stubs in `native/dock_x11.c`. The Windows updater helpers `bd_update_check_start` and `bd_update_install_start` write hidden PowerShell scripts into `%APPDATA%\blooddock` and run them with `CreateProcessW`; the same status files (`update-check.rc/.json`, `update-install.rc/.error/.log`) are polled by `main.blood` on both platforms.
+
 ## Windows 11 build
 
-Native Windows builds run on Windows 11 with Blood's Windows toolchain; see [Windows 11](windows.md) for prerequisites, PowerShell scripts, and preview limitations. The Windows executable links with `/SUBSYSTEM:WINDOWS` (via linker directives in `native/dock_win.c`) so it starts without a console window; keep that directive when changing the Windows backend or linker flags. Floating panel windows skip the DWM system backdrop in the vendored Windows UI host so transparent rounded corners stay clean.
+Native Windows builds run on Windows 11 with Blood's Windows toolchain; see [Windows 11](windows.md) for prerequisites, PowerShell scripts, and platform behavior. The Windows executable links with `/SUBSYSTEM:WINDOWS` (via linker directives in `native/dock_win.c`) so it starts without a console window; keep that directive when changing the Windows backend or linker flags. Floating panel windows skip the DWM system backdrop in the vendored Windows UI host so transparent rounded corners stay clean. Windows discovery scans Start Menu `.lnk` files plus packaged UWP entries from `AppsFolder`; UWP entries use `explorer.exe shell:AppsFolder\<AUMID>` and stable title-based stems, and icons come from combined-PIDL shell icon lists cached under `%APPDATA%\blooddock\icons`.
 
 ## Packaging and release checks
 
@@ -91,8 +107,10 @@ Native Windows builds run on Windows 11 with Blood's Windows toolchain; see [Win
 source dev-env.sh
 blood check blooddock.main
 blood test dock_model_tests.blood
+blood lint
 blood build blooddock.main -o BloodDock --release
 PATH="$PATH" ./packaging/build-packages.sh
+bash tests/linux_smoke.sh ./BloodDock
 ```
 
 Packaging needs `dpkg-deb` and `rpmbuild`; `patchelf` is optional but recommended to set `RUNPATH=$ORIGIN`.
@@ -102,6 +120,7 @@ Before publishing:
 - update `CHANGELOG.md` and bump the version in `package.blood`, `dock_runtime.blood`, packaging metadata, and versioned docs
 - verify `dist/SHA256SUMS` (or the Windows ZIP checksum when only Windows was built)
 - extract both packages and confirm binary hash, `$ORIGIN` runpath, docs, icons, desktop entry, and wrapper layout
+- run the Linux live smoke test and the Windows dock/installer flow
 - only build Linux packages when `dpkg-deb` and `rpmbuild` are available; otherwise say plainly in the release notes that last Linux packages remain on their earlier release
 - smoke-test the extracted wrapper or the Windows dock flow
 - confirm no legacy/third-party brand references in source, history, docs, packages, or release notes

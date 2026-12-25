@@ -23,6 +23,9 @@ pub extern service X11Dock {
     fn bd_platform() -> i32 = "bd_platform";
     fn bd_win_apps(mut out: [u8]) -> i32 = "bd_win_apps";
     fn bd_win_launch_file() -> i32 = "bd_win_launch_file";
+    fn bd_win_message_box(title: [u8], msg: [u8]) -> i32 = "bd_win_message_box";
+    fn bd_win_autostart_set(enabled: i32) -> i32 = "bd_win_autostart_set";
+    fn bd_win_autostart_enabled() -> i32 = "bd_win_autostart_enabled";
     fn bd_place_preview(x: i32, y: i32, w: i32, h: i32, r: i32) -> i32 = "bd_place_preview";
     fn bd_preview_title(win: u64, mut out: [u8]) -> i32 = "bd_preview_title";
     fn bd_preview_capture(win: u64, mut out: [u8], w: u64, h: u64) -> i32 = "bd_preview_capture";
@@ -34,7 +37,7 @@ pub fn os_is_windows() -> bool needs { std.sys.Env } {
 }
 
 /// Current application version shown by the updater UI.
-pub const APP_VERSION: str = "1.2.1";
+pub const APP_VERSION: str = "1.3.0";
 
 /// File locations for the dock.
 pub struct DockPaths {
@@ -115,19 +118,11 @@ pub fn autostart_text_enabled(text: str) -> bool {
     text.contains("[Desktop Entry]") && !text.contains("Hidden=true")
 }
 
-pub fn autostart_windows_script(exec_path: str, enabled: bool) -> str {
-    if enabled {
-        "rem BloodDock-Startup-Enabled\r\n@echo off\r\nstart \"\" \"$exec_path\"\r\nexit /b 0\r\n"
-    } else {
-        "rem BloodDock-Startup-Disabled\r\n@echo off\r\nexit /b 0\r\n"
-    }
-}
-
 pub fn autostart_path() -> str needs { std.sys.Env } {
     if os_is_windows() {
         let home = std.sys.Env.var("USERPROFILE") ?? "C:/Users/Default"
         let appdata = std.sys.Env.var("APPDATA") ?? "$home/AppData/Roaming"
-        return "$appdata/Microsoft/Windows/Start Menu/Programs/Startup/BloodDock.cmd"
+        return "$appdata/Microsoft/Windows/Start Menu/Programs/Startup/BloodDock.lnk"
     }
     let home = std.sys.Env.var("HOME") ?? "/home/silini"
     let cfg = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
@@ -136,7 +131,7 @@ pub fn autostart_path() -> str needs { std.sys.Env } {
 
 pub fn autostart_exec_path() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if os_is_windows() {
-        let exe = std.sys.Process.self_path() catch { std.sys.IoError { .. } => "" }
+        let exe = std.sys.Process.self_path() catch { std.sys.IoError { .. } => "BloodDock.exe" }
         if exe.len > 0u64 { return exe }
         return "BloodDock.exe"
     }
@@ -144,29 +139,58 @@ pub fn autostart_exec_path() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Pro
     let home = std.sys.Env.var("HOME") ?? "/home/silini"
     let user_bin = "$home/.local/bin/BloodDock"
     if file_exists(user_bin) { return user_bin }
-    let exe = std.sys.Process.self_path() catch { std.sys.IoError { .. } => "" }
+    let exe = std.sys.Process.self_path() catch { std.sys.IoError { .. } => "BloodDock" }
     if exe.len > 0u64 { return exe }
     "BloodDock"
 }
 
-pub fn autostart_is_enabled() -> bool needs { std.sys.Env, std.sys.Fs } {
+pub fn autostart_is_enabled() -> bool needs { std.sys.Env, std.sys.Fs, X11Dock } {
+    if os_is_windows() { return X11Dock.bd_win_autostart_enabled() == 1i32 }
     let p = autostart_path()
     if !file_exists(p) { return false }
     let text = read_text_opt(p) ?? ""
-    if os_is_windows() { return text.contains("BloodDock-Startup-Enabled") }
     autostart_text_enabled(text)
 }
 
-pub fn set_autostart(enabled: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+pub fn set_autostart(enabled: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, X11Dock } {
+    if os_is_windows() {
+        let _ = X11Dock.bd_win_autostart_set(if enabled { 1i32 } else { 0i32 })
+        return
+    }
     let p = autostart_path()
     let at = p.rfind("/") catch { NotFound {} => return }
     let dir = p[0..at].clone()
     let _ = std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => return }
-    if os_is_windows() {
-        let _ = std.sys.write_text(p, autostart_windows_script(autostart_exec_path(), enabled)) catch { std.sys.IoError { .. } => return }
-        return
-    }
     let _ = std.sys.write_text(p, autostart_desktop_text(autostart_exec_path(), enabled)) catch { std.sys.IoError { .. } => return }
+}
+
+pub fn log_startup_status(msg: str) needs { std.sys.Env, std.sys.Fs } {
+    let dir = update_dir()
+    let _ = std.sys.Fs.make_dir_all(dir.clone()) catch { std.sys.IoError { .. } => return }
+    let p = "$dir/blooddock.log"
+    let out = read_text_opt(p) ?? ""
+    if out.len > 0u64 && !out.ends_with("\n") { out.push("\n") }
+    out.push(msg.trim().clone())
+    out.push("\n")
+    let _ = std.sys.write_text(p, out) catch { std.sys.IoError { .. } => return }
+}
+
+pub fn report_fatal(msg: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, X11Dock } {
+    log_startup_status(msg)
+    if os_is_windows() {
+        let title = std.bytes.of_str("BloodDock")
+        let body = std.bytes.of_str(msg)
+        let _ = X11Dock.bd_win_message_box(title, body)
+    } else {
+        std.sys.Stdio.eprintln(msg)
+    }
+}
+
+pub fn report_info(msg: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, X11Dock } {
+    log_startup_status(msg)
+    if !os_is_windows() {
+        std.sys.Stdio.eprintln(msg)
+    }
 }
 
 /// User config directory used for updater scratch/status files.
@@ -270,7 +294,7 @@ pub fn load_logo_rgba() -> Vec<u8> needs { std.sys.Env, std.sys.Fs, std.sys.Proc
         cands.push("/usr/share/icons/hicolor/128x128/apps/blooddock.png")
         cands.push("/usr/share/pixmaps/blooddock.png")
     }
-    let exe = std.sys.Process.self_path() catch { std.sys.IoError { .. } => "" }
+    let exe = std.sys.Process.self_path() catch { std.sys.IoError { .. } => "." }
     if exe.len > 0u64 {
         let ls = exe.rfind("/") catch { NotFound {} => 0u64 }
         let bs = exe.rfind("\\") catch { NotFound {} => 0u64 }
@@ -465,7 +489,30 @@ fn icon_themes(paths: DockPaths) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
-fn load_icon_rgba(icon: str, themes: Vec<str>, home: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+fn convert_svg_icon(svg_path: str, name: str, home: str) -> Option<Vec<u8>> needs { std.sys.Fs, std.sys.Process } {
+    let safe = name.replace("/", "_").replace("\\", "_")
+    let cache_dir = "$home/.cache/blooddock"
+    let _ = std.sys.Fs.make_dir_all(cache_dir.clone()) catch { std.sys.IoError { .. } => return .None }
+    let out_path = "$cache_dir/svg-$safe.png"
+    if file_exists(out_path) {
+        if decode_icon_rgba(out_path) is .Some(px) { return .Some(px) }
+    }
+    let cmd = std.sys.command("rsvg-convert")
+    std.sys.arg(mut cmd, "-w")
+    std.sys.arg(mut cmd, "128")
+    std.sys.arg(mut cmd, "-h")
+    std.sys.arg(mut cmd, "128")
+    std.sys.arg(mut cmd, "-f")
+    std.sys.arg(mut cmd, "png")
+    std.sys.arg(mut cmd, "-o")
+    std.sys.arg(mut cmd, out_path)
+    std.sys.arg(mut cmd, svg_path)
+    let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return .None }
+    if !(out.status is .Code(0)) { return .None }
+    decode_icon_rgba(out_path)
+}
+
+fn load_icon_rgba(icon: str, themes: Vec<str>, home: str) -> Option<Vec<u8>> needs { std.sys.Fs, std.sys.Process } {
     if icon.len == 0u64 { return .None }
     if icon.starts_with("/") {
         return decode_icon_rgba(icon)
@@ -488,6 +535,22 @@ fn load_icon_rgba(icon: str, themes: Vec<str>, home: str) -> Option<Vec<u8>> nee
     }
     for root in ["/usr/share/pixmaps", "$home/.local/share/pixmaps"] {
         if decode_icon_rgba("$root/$name.png") is .Some(px) { return .Some(px) }
+    }
+    for root in icon_roots(home) {
+        for theme in themes {
+            for sub in ICON_SUBDIRS {
+                let svg_path = "$root/$theme/$sub/$name.svg"
+                if file_exists(svg_path) {
+                    if convert_svg_icon(svg_path, name, home) is .Some(px) { return .Some(px) }
+                }
+            }
+        }
+    }
+    for root in ["/usr/share/pixmaps", "$home/.local/share/pixmaps"] {
+        let svg_path = "$root/$name.svg"
+        if file_exists(svg_path) {
+            if convert_svg_icon(svg_path, name, home) is .Some(px) { return .Some(px) }
+        }
     }
     .None
 }
@@ -577,7 +640,7 @@ fn ensure_windows_config(config_file: str, config_dir: str, rows: Vec<WinAppEntr
     let _ = std.sys.write_text(config_file, render_config(ids)) catch { std.sys.IoError { .. } => return }
 }
 
-fn finish_app(move e: DesktopEntry, home: str, themes: Vec<str>, pinned: bool) -> Option<DockApp> needs { std.sys.Fs } {
+fn finish_app(move e: DesktopEntry, home: str, themes: Vec<str>, pinned: bool) -> Option<DockApp> needs { std.sys.Fs, std.sys.Process } {
     let aliases = app_aliases(e)
     let tint = tint_index(e.name)
     let rgba: Vec<u8> = []
@@ -608,7 +671,7 @@ fn load_entry_from_path(path: str, from_gtk: bool) -> Option<DesktopEntry> needs
     .Some(e)
 }
 
-fn load_dock_app(dirs: Vec<str>, spec: str, home: str, themes: Vec<str>, pinned: bool) -> Option<DockApp> needs { std.sys.Fs } {
+fn load_dock_app(dirs: Vec<str>, spec: str, home: str, themes: Vec<str>, pinned: bool) -> Option<DockApp> needs { std.sys.Fs, std.sys.Process } {
     if spec.starts_with("/") {
         if !file_exists(spec) { return .None }
         let e = load_entry_from_path(spec, false)?
@@ -623,7 +686,7 @@ fn load_dock_app(dirs: Vec<str>, spec: str, home: str, themes: Vec<str>, pinned:
     }
 }
 
-fn load_default_apps(dirs: Vec<str>, home: str, themes: Vec<str>) -> Vec<DockApp> needs { std.sys.Fs } {
+fn load_default_apps(dirs: Vec<str>, home: str, themes: Vec<str>) -> Vec<DockApp> needs { std.sys.Fs, std.sys.Process } {
     let installed: Vec<str> = []
     for c in default_candidates() {
         if resolve_desktop(dirs, c) is .Some(_) { installed.push(c.clone()) }
@@ -636,7 +699,7 @@ fn load_default_apps(dirs: Vec<str>, home: str, themes: Vec<str>) -> Vec<DockApp
 }
 
 /// Reads the pinned app list (creating defaults on first run) and loads icons and metadata.
-pub fn load_dock_apps() -> (Vec<DockApp>, str) needs { std.sys.Env, std.sys.Fs, X11Dock } {
+pub fn load_dock_apps() -> (Vec<DockApp>, str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, X11Dock } {
     if os_is_windows() {
         let paths = dock_paths()
         let rows = win_app_rows()
@@ -758,7 +821,7 @@ fn generic_running_app(cls: str) -> DockApp {
 /// Refreshes each app's EWMH windows and active flag (plus `/proc` fallback on Wayland/XWayland),
 /// discovers unpinned running apps from their windows, and drops running-only apps once closed.
 /// Returns true only when something actually changed, so idle refreshes never redraw.
-pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland: bool) -> bool needs { X11Dock, std.sys.Env, std.sys.Fs } {
+pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland: bool) -> bool needs { X11Dock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let snap = query_snapshot()
     let procs: Vec<str> = []
     if wayland { procs = query_proc_names() }
@@ -840,6 +903,11 @@ pub fn remove_config_entry(path: str, stem: str) needs { std.sys.Fs } {
     let _ = std.sys.write_text(path, out) catch { std.sys.IoError { .. } => return }
 }
 
+/// Rewrites the pinned app config file in the given order.
+pub fn save_pinned_config(path: str, ids: Vec<str>) needs { std.sys.Fs } {
+    let _ = std.sys.write_text(path, render_config(ids)) catch { std.sys.IoError { .. } => return }
+}
+
 /// Collects launchable desktop applications not currently pinned (deduplicated by stem).
 pub fn load_available_apps(pinned_stems: Vec<str>) -> Vec<AvailApp> needs { std.sys.Env, std.sys.Fs, X11Dock } {
     if os_is_windows() {
@@ -889,16 +957,16 @@ pub fn load_available_apps(pinned_stems: Vec<str>) -> Vec<AvailApp> needs { std.
 }
 
 /// Loads a new unpinned running app from an absolute `.desktop` path (icon included).
-pub fn load_app_by_path(path: str) -> Option<DockApp> needs { std.sys.Env, std.sys.Fs, X11Dock } {
+pub fn load_app_by_path(path: str) -> Option<DockApp> needs { std.sys.Env, std.sys.Fs, std.sys.Process, X11Dock } {
     load_app_from_path(path, false)
 }
 
 /// Loads a newly pinned app from an absolute `.desktop` path (icon included).
-pub fn load_pinned_app_by_path(path: str) -> Option<DockApp> needs { std.sys.Env, std.sys.Fs, X11Dock } {
+pub fn load_pinned_app_by_path(path: str) -> Option<DockApp> needs { std.sys.Env, std.sys.Fs, std.sys.Process, X11Dock } {
     load_app_from_path(path, true)
 }
 
-fn load_app_from_path(path: str, pinned: bool) -> Option<DockApp> needs { std.sys.Env, std.sys.Fs, X11Dock } {
+fn load_app_from_path(path: str, pinned: bool) -> Option<DockApp> needs { std.sys.Env, std.sys.Fs, std.sys.Process, X11Dock } {
     if os_is_windows() {
         let rows = win_app_rows()
         let idx = win_find_row(rows.clone(), path)

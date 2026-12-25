@@ -12,9 +12,12 @@
 #include <commctrl.h>
 #include <commoncontrols.h>
 #include <shellapi.h>
+#include <shlwapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <objbase.h>
+#include <propkey.h>
+#include <propsys.h>
 #include <psapi.h>
 #include <tlhelp32.h>
 #include <dwmapi.h>
@@ -53,6 +56,8 @@
 #ifndef PW_RENDERFULLCONTENT
 #define PW_RENDERFULLCONTENT 0x00000002u
 #endif
+
+static void uwp_title_key(const wchar_t *text, char *out, size_t cap);
 
 typedef struct {
     wchar_t stem[96];
@@ -175,11 +180,19 @@ static int resolve_package_exe_w(const wchar_t *package_prefix, const wchar_t *r
     return found;
 }
 
+static void ensure_com(void);
+
 static float win_scale(HWND hwnd) {
     if (!hwnd || !IsWindow(hwnd)) return 1.0f;
     UINT dpi = GetDpiForWindow(hwnd);
     if (dpi < 48u) dpi = 96u;
     return (float)dpi / 96.0f;
+}
+
+static float dock_monitor_scale(void) {
+    HWND dock = FindWindowW(L"BloodUiWindowClass", BD_TITLE);
+    if (!dock) dock = FindWindowW(NULL, BD_TITLE);
+    return win_scale(dock);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -188,6 +201,24 @@ static float win_scale(HWND hwnd) {
 
 int bd_platform(void) { return 2; }
 int bd_force_x11(void) { return 1; }
+
+int bd_win_message_box(const unsigned char *title, size_t title_len,
+                       const unsigned char *msg, size_t msg_len) {
+    char t[256], m[2048];
+    size_t tl = title ? title_len : 0u;
+    size_t ml = msg ? msg_len : 0u;
+    if (tl > sizeof t - 1u) tl = sizeof t - 1u;
+    if (ml > sizeof m - 1u) ml = sizeof m - 1u;
+    if (tl > 0u) memcpy(t, title, tl);
+    t[tl] = '\0';
+    if (ml > 0u) memcpy(m, msg, ml);
+    m[ml] = '\0';
+    wchar_t wtitle[256], wmsg[2048];
+    u8_to_w(t[0] ? t : "BloodDock", wtitle, 256u);
+    u8_to_w(m, wmsg, 2048u);
+    int r = MessageBoxW(NULL, wmsg, wtitle, MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST);
+    return r ? 1 : 0;
+}
 
 uint64_t bd_find_window(void) {
     HWND h = FindWindowW(L"BloodUiWindowClass", BD_TITLE);
@@ -226,7 +257,7 @@ int bd_place_settings(int x, int y) {
     HWND h = FindWindowW(L"BloodUiWindowClass", BD_SETTINGS_TITLE);
     if (!h) h = FindWindowW(NULL, BD_SETTINGS_TITLE);
     if (!h) return 0;
-    float s = win_scale(h);
+    float s = dock_monitor_scale();
     int px = (int)lroundf((float)x * s);
     int py = (int)lroundf((float)y * s);
     BOOL ok = SetWindowPos(h, HWND_TOPMOST, px, py, 0, 0,
@@ -255,9 +286,30 @@ int bd_shape(uint64_t win, int w, int h, int r) {
     return 1;
 }
 
+static int g_workspace_only = 0;
+static int g_vdm_tried = 0;
+static IVirtualDesktopManager *g_vdm = NULL;
+
+static void ensure_vdm(void) {
+    if (g_vdm_tried) return;
+    g_vdm_tried = 1;
+    ensure_com();
+    if (FAILED(CoCreateInstance(&CLSID_VirtualDesktopManager, NULL, CLSCTX_INPROC_SERVER,
+                                &IID_IVirtualDesktopManager, (void **)&g_vdm))) g_vdm = NULL;
+}
+
+static int window_on_current_desktop(HWND hwnd) {
+    if (!g_workspace_only) return 1;
+    ensure_vdm();
+    if (!g_vdm) return 1;
+    BOOL on = TRUE;
+    if (SUCCEEDED(g_vdm->lpVtbl->IsWindowOnCurrentVirtualDesktop(g_vdm, hwnd, &on))) return on ? 1 : 0;
+    return 1;
+}
+
 int bd_set_workspace_only(int on) {
-    (void)on;
-    return 0;
+    g_workspace_only = on ? 1 : 0;
+    return g_workspace_only;
 }
 
 int bd_watch_pointer(uint64_t win, int on) {
@@ -352,6 +404,7 @@ static int window_looks_normal(HWND hwnd, wchar_t *cls_out, size_t cls_cap) {
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     if (ex & WS_EX_TOOLWINDOW) return 0;
     if (window_is_cloaked(hwnd)) return 0;
+    if (!window_on_current_desktop(hwnd)) return 0;
     if (GetWindowTextLengthW(hwnd) == 0u) return 0;
     wchar_t cls[128];
     cls[0] = L'\0';
@@ -378,7 +431,18 @@ static BOOL CALLBACK query_proc(HWND hwnd, LPARAM lp) {
     if (pid == 0u || pid == ctx->self_pid) return TRUE;
     if (!window_looks_normal(hwnd, NULL, 0u)) return TRUE;
     char key[128];
-    if (!process_exe_key(pid, key, sizeof key, NULL, 0u)) return TRUE;
+    wchar_t wcls[128];
+    wcls[0] = L'\0';
+    GetClassNameW(hwnd, wcls, 128);
+    int key_ok = 0;
+    if (_wcsicmp(wcls, L"ApplicationFrameWindow") == 0) {
+        wchar_t title[256];
+        title[0] = L'\0';
+        GetWindowTextW(hwnd, title, 256);
+        uwp_title_key(title, key, sizeof key);
+        key_ok = key[0] != '\0';
+    }
+    if (!key_ok && !process_exe_key(pid, key, sizeof key, NULL, 0u)) return TRUE;
     if (strcmp(key, "blooddock") == 0) return TRUE;
     if (ctx->used + 160u >= ctx->cap) return FALSE;
     int wrote = snprintf(ctx->out + ctx->used, ctx->cap - ctx->used,
@@ -447,6 +511,7 @@ typedef struct {
     int x, y, w, h;
     int hit;
     DWORD self_pid;
+    float scale;
 } OverlapCtx;
 
 static BOOL CALLBACK overlap_proc(HWND hwnd, LPARAM lp) {
@@ -461,7 +526,7 @@ static BOOL CALLBACK overlap_proc(HWND hwnd, LPARAM lp) {
     if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof r))) {
         if (!GetWindowRect(hwnd, &r)) return TRUE;
     }
-    float s = win_scale(hwnd);
+    float s = ctx->scale > 0.0f ? ctx->scale : 1.0f;
     float lx = (float)r.left / s;
     float ly = (float)r.top / s;
     float lw = (float)(r.right - r.left) / s;
@@ -478,6 +543,7 @@ int bd_window_overlaps(int x, int y, int w, int h) {
     OverlapCtx ctx;
     ctx.x = x; ctx.y = y; ctx.w = w; ctx.h = h; ctx.hit = 0;
     ctx.self_pid = GetCurrentProcessId();
+    ctx.scale = dock_monitor_scale();
     EnumWindows(overlap_proc, (LPARAM)&ctx);
     return ctx.hit;
 }
@@ -762,6 +828,58 @@ static int extract_icon_png_w(const wchar_t *source, const wchar_t *icon_dir,
     return 1;
 }
 
+static int extract_pidl_icon_png_w(PIDLIST_ABSOLUTE root_pidl, PCUITEMID_CHILD pidl,
+                                   const wchar_t *icon_dir, const char *stem,
+                                   char *out_utf8, size_t out_cap) {
+    if (out_utf8 && out_cap > 0u) out_utf8[0] = '\0';
+    if (!pidl || !icon_dir || !stem || !stem[0]) return 0;
+    char stem_s[96];
+    size_t sl = strlen(stem);
+    if (sl >= sizeof stem_s) sl = sizeof stem_s - 1u;
+    memcpy(stem_s, stem, sl);
+    stem_s[sl] = '\0';
+    sanitize_utf8(stem_s);
+    for (char *p = stem_s; *p; p++) {
+        if (*p == '/' || *p == '\\' || *p == ':') *p = '_';
+    }
+    wchar_t stem_w[96];
+    u8_to_w(stem_s, stem_w, 96u);
+    wchar_t png_path[1200];
+    StringCchPrintfW(png_path, 1200u, L"%ls\\%ls.png", icon_dir, stem_w);
+    if (png_width_w(png_path) < 128) {
+        int saved = 0;
+        // SHGetFileInfo requires an absolute PIDL; child PIDLs enumerate relative to AppsFolder.
+        PIDLIST_ABSOLUTE abs_pidl = root_pidl ? ILCombine(root_pidl, pidl) : NULL;
+        LPCWSTR pidl_key = (LPCWSTR)(abs_pidl ? abs_pidl : pidl);
+        SHFILEINFOW sfi;
+        memset(&sfi, 0, sizeof sfi);
+        if (SHGetFileInfoW(pidl_key, 0u, &sfi, sizeof sfi, SHGFI_PIDL | SHGFI_SYSICONINDEX)) {
+            IImageList *iml = NULL;
+            if (SUCCEEDED(SHGetImageList(SHIL_JUMBO, &IID_IImageList, (void **)&iml)) && iml) {
+                HICON jicon = NULL;
+                if (SUCCEEDED(iml->lpVtbl->GetIcon(iml, sfi.iIcon, ILD_TRANSPARENT, &jicon)) && jicon) {
+                    saved = save_hicon_png(jicon, png_path);
+                    DestroyIcon(jicon);
+                }
+                iml->lpVtbl->Release(iml);
+            }
+        }
+        if (!saved) {
+            memset(&sfi, 0, sizeof sfi);
+            DWORD_PTR r = SHGetFileInfoW(pidl_key, 0u, &sfi, sizeof sfi,
+                                         SHGFI_PIDL | SHGFI_ICON | SHGFI_LARGEICON);
+            if (r && sfi.hIcon) {
+                save_hicon_png(sfi.hIcon, png_path);
+                DestroyIcon(sfi.hIcon);
+            }
+        }
+        if (abs_pidl) CoTaskMemFree(abs_pidl);
+    }
+    if (GetFileAttributesW(png_path) == INVALID_FILE_ATTRIBUTES) return 0;
+    if (out_utf8 && out_cap > 0u) w_to_u8(png_path, out_utf8, out_cap);
+    return 1;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Start Menu app discovery                                                   */
 /* -------------------------------------------------------------------------- */
@@ -815,6 +933,14 @@ static int find_app_by_exe(const WinApp *apps, int count, const wchar_t *exe) {
     return -1;
 }
 
+static int find_app_by_launch(const WinApp *apps, int count, const wchar_t *exe, const wchar_t *args) {
+    const wchar_t *a = args ? args : L"";
+    for (int i = 0; i < count; i++) {
+        if (_wcsicmp(apps[i].exe, exe) == 0 && _wcsicmp(apps[i].args, a) == 0) return i;
+    }
+    return -1;
+}
+
 static int find_app_by_stem(const WinApp *apps, int count, const char *stem) {
     for (int i = 0; i < count; i++) {
         char s[128];
@@ -824,10 +950,13 @@ static int find_app_by_stem(const WinApp *apps, int count, const char *stem) {
     return -1;
 }
 
-static int add_win_app(WinApp *apps, int *count, const wchar_t *exe, const wchar_t *args,
-                       const wchar_t *name) {
+static int add_win_app_named(WinApp *apps, int *count, const wchar_t *exe, const wchar_t *args,
+                             const wchar_t *name, const char *stem_hint) {
     if (!apps || !count || *count >= BD_MAX_APPS || !exe || !exe[0]) return 0;
-    if (find_app_by_exe(apps, *count, exe) >= 0) return 0;
+    int duplicate = (stem_hint && stem_hint[0])
+        ? find_app_by_launch(apps, *count, exe, args) >= 0
+        : find_app_by_exe(apps, *count, exe) >= 0;
+    if (duplicate) return 0;
     WinApp *a = &apps[*count];
     memset(a, 0, sizeof *a);
     w_copy(a->exe, 1024u, exe);
@@ -840,7 +969,14 @@ static int add_win_app(WinApp *apps, int *count, const wchar_t *exe, const wchar
         w_copy(a->name, 192u, base);
     }
     char stem[96];
-    make_stem(exe, a->name, stem, sizeof stem);
+    if (stem_hint && stem_hint[0]) {
+        size_t sl = strlen(stem_hint);
+        if (sl > 70u) sl = 70u;
+        memcpy(stem, stem_hint, sl);
+        stem[sl] = '\0';
+    } else {
+        make_stem(exe, a->name, stem, sizeof stem);
+    }
     int suffix = 2;
     while (find_app_by_stem(apps, *count, stem) >= 0) {
         char tmp[96];
@@ -855,6 +991,86 @@ static int add_win_app(WinApp *apps, int *count, const wchar_t *exe, const wchar
     StringCchCopyA(a->class_key, sizeof a->class_key, key);
     (*count)++;
     return 1;
+}
+
+static int add_win_app(WinApp *apps, int *count, const wchar_t *exe, const wchar_t *args,
+                       const wchar_t *name) {
+    return add_win_app_named(apps, count, exe, args, name, NULL);
+}
+
+static int startup_shortcut_dir(wchar_t *out, size_t cap) {
+    if (!out || cap == 0u) return 0;
+    out[0] = L'\0';
+    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_STARTUP, NULL, SHGFP_TYPE_CURRENT, out))) return 1;
+    wchar_t appdata[1024];
+    DWORD n = GetEnvironmentVariableW(L"APPDATA", appdata, 1024u);
+    if (n == 0u || n >= 1024u) return 0;
+    StringCchPrintfW(out, cap, L"%ls\\Microsoft\\Windows\\Start Menu\\Programs\\Startup", appdata);
+    return 1;
+}
+
+static int file_contains_ascii(const wchar_t *path, const char *needle) {
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    char buf[2048];
+    DWORD n = 0u;
+    BOOL ok = ReadFile(f, buf, (DWORD)(sizeof buf - 1u), &n, NULL);
+    CloseHandle(f);
+    if (!ok || n == 0u) return 0;
+    buf[n] = '\0';
+    return strstr(buf, needle) != NULL;
+}
+
+int bd_win_autostart_enabled(void) {
+    wchar_t dir[1024], lnk[1200], cmd[1200];
+    if (!startup_shortcut_dir(dir, 1024u)) return 0;
+    StringCchPrintfW(lnk, 1200u, L"%ls\\BloodDock.lnk", dir);
+    if (GetFileAttributesW(lnk) != INVALID_FILE_ATTRIBUTES) return 1;
+    StringCchPrintfW(cmd, 1200u, L"%ls\\BloodDock.cmd", dir);
+    return file_contains_ascii(cmd, "BloodDock-Startup-Enabled") ? 1 : 0;
+}
+
+int bd_win_autostart_set(int enabled) {
+    wchar_t dir[1024], lnk[1200], cmd[1200];
+    if (!startup_shortcut_dir(dir, 1024u)) return 0;
+    StringCchPrintfW(lnk, 1200u, L"%ls\\BloodDock.lnk", dir);
+    StringCchPrintfW(cmd, 1200u, L"%ls\\BloodDock.cmd", dir);
+    DeleteFileW(cmd);
+    if (!enabled) {
+        DeleteFileW(lnk);
+        return 1;
+    }
+    wchar_t exe[1024];
+    DWORD n = GetModuleFileNameW(NULL, exe, 1024u);
+    if (n == 0u || n >= 1024u) return 0;
+    wchar_t workdir[1024];
+    w_copy(workdir, 1024u, exe);
+    for (wchar_t *p = workdir + wcslen(workdir); p > workdir; p--) {
+        if (*(p - 1) == L'\\' || *(p - 1) == L'/') {
+            *(p - 1) = L'\0';
+            break;
+        }
+    }
+    ensure_com();
+    IShellLinkW *sl = NULL;
+    if (FAILED(CoCreateInstance(&CLSID_ShellLink, NULL, CLSCTX_INPROC_SERVER,
+                                &IID_IShellLinkW, (void **)&sl)) || !sl) {
+        return 0;
+    }
+    int ok = 0;
+    IPersistFile *pf = NULL;
+    if (SUCCEEDED(sl->lpVtbl->QueryInterface(sl, &IID_IPersistFile, (void **)&pf)) && pf) {
+        if (SUCCEEDED(sl->lpVtbl->SetPath(sl, exe))
+            && SUCCEEDED(sl->lpVtbl->SetWorkingDirectory(sl, workdir))
+            && SUCCEEDED(sl->lpVtbl->SetDescription(sl, L"BloodDock application dock"))
+            && SUCCEEDED(sl->lpVtbl->SetIconLocation(sl, exe, 0))) {
+            if (SUCCEEDED(pf->lpVtbl->Save(pf, lnk, TRUE))) ok = 1;
+        }
+    }
+    if (pf) pf->lpVtbl->Release(pf);
+    sl->lpVtbl->Release(sl);
+    return ok;
 }
 
 static int resolve_lnk(const wchar_t *lnk_path, wchar_t *target, size_t tcap,
@@ -893,6 +1109,88 @@ static int resolve_lnk(const wchar_t *lnk_path, wchar_t *target, size_t tcap,
     if (pf) pf->lpVtbl->Release(pf);
     sl->lpVtbl->Release(sl);
     return ok;
+}
+
+static void uwp_title_key(const wchar_t *text, char *out, size_t cap) {
+    if (!out || cap == 0u) return;
+    out[0] = '\0';
+    if (!text) return;
+    char nb[192];
+    w_to_u8(text, nb, sizeof nb);
+    size_t j = 0u;
+    for (size_t i = 0u; nb[i] && j + 1u < cap; i++) {
+        unsigned char c = (unsigned char)nb[i];
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out[j++] = (char)c;
+        else if (c >= 'A' && c <= 'Z') out[j++] = (char)(c - 'A' + 'a');
+        else if (c == ' ' || c == '-' || c == '_') out[j++] = '_';
+    }
+    out[j] = '\0';
+}
+
+static void scan_apps_folder(const wchar_t *explorer, const wchar_t *icon_dir,
+                             WinApp *apps, int *count) {
+    PIDLIST_ABSOLUTE root_pidl = NULL;
+    if (FAILED(SHGetKnownFolderIDList(&FOLDERID_AppsFolder, 0u, NULL, &root_pidl)) || !root_pidl) return;
+    IShellFolder *desktop = NULL;
+    IShellFolder *apps_sf = NULL;
+    if (SUCCEEDED(SHGetDesktopFolder(&desktop)) && desktop) {
+        if (SUCCEEDED(desktop->lpVtbl->BindToObject(desktop, root_pidl, NULL,
+                                                    &IID_IShellFolder, (void **)&apps_sf)) && apps_sf) {
+            IEnumIDList *en = NULL;
+            if (SUCCEEDED(apps_sf->lpVtbl->EnumObjects(apps_sf, NULL,
+                                                       SHCONTF_FOLDERS | SHCONTF_NONFOLDERS, &en)) && en) {
+                LPITEMIDLIST child = NULL;
+                while (*count < BD_MAX_APPS && en->lpVtbl->Next(en, 1u, &child, NULL) == S_OK) {
+                    wchar_t name[192];
+                    name[0] = L'\0';
+                    STRRET sr;
+                    memset(&sr, 0, sizeof sr);
+                    if (SUCCEEDED(apps_sf->lpVtbl->GetDisplayNameOf(apps_sf, child, SHGDN_NORMAL, &sr))) {
+                        StrRetToBufW(&sr, child, name, 192u);
+                    }
+                    IShellItem2 *item = NULL;
+                    wchar_t aumid[512];
+                    aumid[0] = L'\0';
+                    if (SUCCEEDED(SHCreateItemWithParent(NULL, apps_sf, child,
+                                                         &IID_IShellItem2, (void **)&item)) && item) {
+                        PWSTR id = NULL;
+                        if (SUCCEEDED(item->lpVtbl->GetString(item, &PKEY_AppUserModel_ID, &id)) && id && id[0]) {
+                            w_copy(aumid, 512u, id);
+                            CoTaskMemFree(id);
+                        }
+                        item->lpVtbl->Release(item);
+                    }
+                    // Only packaged/UWP entries carry a "PackageFamilyName!AppId" AUMID.
+                    // Plain AppsFolder entries duplicate Start Menu shortcuts and would fill
+                    // BD_MAX_APPS before the packaged apps at the end of the namespace.
+                    if (aumid[0] && name[0] && wcschr(aumid, L'!') != NULL) {
+                        wchar_t args[1024];
+                        StringCchPrintfW(args, 1024u, L"shell:AppsFolder\\%ls", aumid);
+                        char key[96];
+                        uwp_title_key(name, key, sizeof key);
+                        if (!key[0]) uwp_title_key(aumid, key, sizeof key);
+                        int before = *count;
+                        if (add_win_app_named(apps, count, explorer, args, name, key[0] ? key : NULL)) {
+                            WinApp *a = &apps[before];
+                            if (key[0]) StringCchCopyA(a->class_key, sizeof a->class_key, key);
+                            char icon[1024];
+                            if (extract_pidl_icon_png_w(root_pidl, child, icon_dir,
+                                                        key[0] ? key : "uwp",
+                                                        icon, sizeof icon)) {
+                                StringCchCopyA(a->icon_png, sizeof a->icon_png, icon);
+                            }
+                        }
+                    }
+                    CoTaskMemFree((void *)child);
+                    child = NULL;
+                }
+                en->lpVtbl->Release(en);
+            }
+            apps_sf->lpVtbl->Release(apps_sf);
+        }
+        desktop->lpVtbl->Release(desktop);
+    }
+    CoTaskMemFree((void *)root_pidl);
 }
 
 static void scan_start_dir(const wchar_t *dir, WinApp *apps, int *count, int depth) {
@@ -1028,7 +1326,7 @@ static void discover_win_apps(WinApp *apps, int *count, const wchar_t *icon_dir)
         StringCchPrintfW(p, 2048u, L"%ls\\Microsoft\\Windows\\Start Menu\\Programs", cd);
         scan_start_dir(p, apps, count, 0);
     }
-    (void)icon_dir;
+    if (explorer[0]) scan_apps_folder(explorer, icon_dir, apps, count);
 }
 
 static int bb_append_utf8(ByteBuf *b, const char *s) {
@@ -1058,8 +1356,12 @@ int bd_win_apps(unsigned char *out, size_t cap) {
         sanitize_utf8(exe);
         sanitize_utf8(args);
         if (args[0] == '\0') StringCchCopyA(args, sizeof args, "-");
-        const wchar_t *icon_source = apps[i].icon_exe[0] ? apps[i].icon_exe : apps[i].exe;
-        extract_icon_png_w(icon_source, icon_dir, stem, icon, sizeof icon);
+        if (apps[i].icon_png[0]) {
+            StringCchCopyA(icon, sizeof icon, apps[i].icon_png);
+        } else {
+            const wchar_t *icon_source = apps[i].icon_exe[0] ? apps[i].icon_exe : apps[i].exe;
+            extract_icon_png_w(icon_source, icon_dir, stem, icon, sizeof icon);
+        }
         sanitize_utf8(icon);
         if (icon[0] == '\0') StringCchCopyA(icon, sizeof icon, "-");
         bb_append_utf8(&bb, stem);
@@ -1124,7 +1426,7 @@ int bd_place_preview(int x, int y, int w, int h, int r) {
     HWND hw = FindWindowW(L"BloodUiWindowClass", BD_PREVIEW_TITLE);
     if (!hw) hw = FindWindowW(NULL, BD_PREVIEW_TITLE);
     if (!hw) return 0;
-    float s = win_scale(hw);
+    float s = dock_monitor_scale();
     int px = (int)lroundf((float)x * s);
     int py = (int)lroundf((float)y * s);
     BOOL ok = SetWindowPos(hw, HWND_TOPMOST, px, py, 0, 0,
@@ -1154,6 +1456,84 @@ int bd_preview_title(uint64_t win, char *out, size_t cap) {
     return (int)len;
 }
 
+typedef struct {
+    HDC screen;
+    HDC tdc;
+    HDC sdc;
+    HBITMAP tbmp;
+    HBITMAP sbmp;
+    HGDIOBJ oldt;
+    HGDIOBJ olds;
+    void *bits;
+    HBRUSH bgbr;
+    int tw, th, ww, wh;
+} PreviewGdiCache;
+
+static PreviewGdiCache g_pgdi;
+
+static int preview_gdi_ensure(void) {
+    if (!g_pgdi.screen) g_pgdi.screen = GetDC(NULL);
+    if (!g_pgdi.screen) return 0;
+    if (!g_pgdi.tdc) g_pgdi.tdc = CreateCompatibleDC(g_pgdi.screen);
+    if (!g_pgdi.sdc) g_pgdi.sdc = CreateCompatibleDC(g_pgdi.screen);
+    if (!g_pgdi.bgbr) g_pgdi.bgbr = CreateSolidBrush(RGB(10, 11, 18));
+    return g_pgdi.tdc && g_pgdi.sdc && g_pgdi.bgbr;
+}
+
+static int preview_gdi_prepare_target(int tw, int th) {
+    if (g_pgdi.tbmp && g_pgdi.bits && g_pgdi.tw == tw && g_pgdi.th == th) return 1;
+    if (g_pgdi.tdc && g_pgdi.oldt) { SelectObject(g_pgdi.tdc, g_pgdi.oldt); g_pgdi.oldt = NULL; }
+    if (g_pgdi.tbmp) { DeleteObject(g_pgdi.tbmp); g_pgdi.tbmp = NULL; }
+    g_pgdi.bits = NULL;
+    g_pgdi.tw = 0;
+    g_pgdi.th = 0;
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = tw;
+    bi.bmiHeader.biHeight = -th;
+    bi.bmiHeader.biPlanes = 1u;
+    bi.bmiHeader.biBitCount = 32u;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HBITMAP tbmp = CreateDIBSection(g_pgdi.tdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0u);
+    if (!tbmp || !bits) {
+        if (tbmp) DeleteObject(tbmp);
+        return 0;
+    }
+    HGDIOBJ oldt = SelectObject(g_pgdi.tdc, tbmp);
+    if (!oldt) {
+        DeleteObject(tbmp);
+        return 0;
+    }
+    g_pgdi.tbmp = tbmp;
+    g_pgdi.bits = bits;
+    g_pgdi.oldt = oldt;
+    g_pgdi.tw = tw;
+    g_pgdi.th = th;
+    return 1;
+}
+
+static int preview_gdi_prepare_source(int ww, int wh) {
+    if (g_pgdi.sbmp && g_pgdi.ww == ww && g_pgdi.wh == wh) return 1;
+    if (g_pgdi.sdc && g_pgdi.olds) { SelectObject(g_pgdi.sdc, g_pgdi.olds); g_pgdi.olds = NULL; }
+    if (g_pgdi.sbmp) { DeleteObject(g_pgdi.sbmp); g_pgdi.sbmp = NULL; }
+    g_pgdi.ww = 0;
+    g_pgdi.wh = 0;
+    HBITMAP sbmp = CreateCompatibleBitmap(g_pgdi.screen, ww, wh);
+    if (!sbmp) return 0;
+    HGDIOBJ olds = SelectObject(g_pgdi.sdc, sbmp);
+    if (!olds) {
+        DeleteObject(sbmp);
+        return 0;
+    }
+    g_pgdi.sbmp = sbmp;
+    g_pgdi.olds = olds;
+    g_pgdi.ww = ww;
+    g_pgdi.wh = wh;
+    return 1;
+}
+
 int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w64, uint64_t h64) {
     if (!out || win == 0u || w64 == 0u || h64 == 0u || w64 > 1024u || h64 > 1024u) return 0;
     int tw = (int)w64;
@@ -1173,29 +1553,10 @@ int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w6
         out[i * 4u + 2u] = 18u;
         out[i * 4u + 3u] = 255u;
     }
-    BITMAPINFO bi;
-    memset(&bi, 0, sizeof bi);
-    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biWidth = tw;
-    bi.bmiHeader.biHeight = -th;
-    bi.bmiHeader.biPlanes = 1u;
-    bi.bmiHeader.biBitCount = 32u;
-    bi.bmiHeader.biCompression = BI_RGB;
-    HDC screen = GetDC(NULL);
-    if (!screen) return 0;
-    HDC tdc = CreateCompatibleDC(screen);
-    void *bits = NULL;
-    HBITMAP tbmp = tdc ? CreateDIBSection(tdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0u) : NULL;
-    if (!tdc || !tbmp || !bits) {
-        if (tbmp) DeleteObject(tbmp);
-        if (tdc) DeleteDC(tdc);
-        ReleaseDC(NULL, screen);
-        return 0;
-    }
-    HGDIOBJ oldt = SelectObject(tdc, tbmp);
+    if (!preview_gdi_ensure() || !preview_gdi_prepare_target(tw, th)
+        || !preview_gdi_prepare_source(ww, wh)) return 0;
     RECT dest = {0, 0, tw, th};
-    HBRUSH bgbr = CreateSolidBrush(RGB(10, 11, 18));
-    if (bgbr) { FillRect(tdc, &dest, bgbr); DeleteObject(bgbr); }
+    FillRect(g_pgdi.tdc, &dest, g_pgdi.bgbr);
     double sxf = (double)tw / (double)ww;
     double syf = (double)th / (double)wh;
     double fits = sxf < syf ? sxf : syf;
@@ -1208,35 +1569,26 @@ int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w6
     int ox = (tw - fw) / 2;
     int oy = (th - fh) / 2;
     int got = 0;
-    HDC sdc = CreateCompatibleDC(screen);
-    HBITMAP sbmp = sdc ? CreateCompatibleBitmap(screen, ww, wh) : NULL;
-    if (sdc && sbmp) {
-        HGDIOBJ olds = SelectObject(sdc, sbmp);
-        RECT sr = {0, 0, ww, wh};
-        HBRUSH sbg = CreateSolidBrush(RGB(10, 11, 18));
-        if (sbg) { FillRect(sdc, &sr, sbg); DeleteObject(sbg); }
-        BOOL pw = PrintWindow(h, sdc, PW_RENDERFULLCONTENT);
-        if (!pw) pw = PrintWindow(h, sdc, 0u);
-        if (pw) {
-            SetStretchBltMode(tdc, HALFTONE);
-            SetBrushOrgEx(tdc, 0, 0, NULL);
-            if (StretchBlt(tdc, ox, oy, fw, fh, sdc, 0, 0, ww, wh, SRCCOPY)) got = 1;
-        }
-        SelectObject(sdc, olds);
-        DeleteObject(sbmp);
+    RECT sr = {0, 0, ww, wh};
+    FillRect(g_pgdi.sdc, &sr, g_pgdi.bgbr);
+    BOOL pw = PrintWindow(h, g_pgdi.sdc, PW_RENDERFULLCONTENT);
+    if (!pw) pw = PrintWindow(h, g_pgdi.sdc, 0u);
+    if (pw) {
+        SetStretchBltMode(g_pgdi.tdc, HALFTONE);
+        SetBrushOrgEx(g_pgdi.tdc, 0, 0, NULL);
+        if (StretchBlt(g_pgdi.tdc, ox, oy, fw, fh, g_pgdi.sdc, 0, 0, ww, wh, SRCCOPY)) got = 1;
     }
-    if (sdc) DeleteDC(sdc);
     if (!got) {
         HDC wdc = GetWindowDC(h);
         if (wdc) {
-            SetStretchBltMode(tdc, HALFTONE);
-            SetBrushOrgEx(tdc, 0, 0, NULL);
-            if (StretchBlt(tdc, ox, oy, fw, fh, wdc, 0, 0, ww, wh, SRCCOPY)) got = 1;
+            SetStretchBltMode(g_pgdi.tdc, HALFTONE);
+            SetBrushOrgEx(g_pgdi.tdc, 0, 0, NULL);
+            if (StretchBlt(g_pgdi.tdc, ox, oy, fw, fh, wdc, 0, 0, ww, wh, SRCCOPY)) got = 1;
             ReleaseDC(h, wdc);
         }
     }
     if (got) {
-        const unsigned char *p = (const unsigned char *)bits;
+        const unsigned char *p = (const unsigned char *)g_pgdi.bits;
         for (size_t i = 0u; i < (size_t)tw * (size_t)th; i++) {
             size_t di = i * 4u;
             out[di] = p[di + 2u];
@@ -1245,13 +1597,152 @@ int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w6
             out[di + 3u] = 255u;
         }
     }
-    SelectObject(tdc, oldt);
-    DeleteObject(tbmp);
-    DeleteDC(tdc);
-    ReleaseDC(NULL, screen);
     return got ? 1 : 0;
 }
 
-/* Updater workers are implemented in phase 2 for native Windows packaging. */
-int bd_update_check_start(void) { return 0; }
-int bd_update_install_start(void) { return 0; }
+/* Updater workers: hidden PowerShell helpers update config-dir status files. */
+static int write_utf8_file_w(const wchar_t *path, const char *text) {
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0u, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    size_t len = text ? strlen(text) : 0u;
+    DWORD written = 0u;
+    BOOL ok = len == 0u || (WriteFile(f, text, (DWORD)len, &written, NULL) && written == (DWORD)len);
+    CloseHandle(f);
+    return ok ? 1 : 0;
+}
+
+static int spawn_hidden_powershell(const wchar_t *script, const wchar_t *arg1, const wchar_t *arg2) {
+    wchar_t windir[1024], cwd[1024], cmd[8192];
+    if (GetEnvironmentVariableW(L"WINDIR", windir, 1024u) == 0u) w_copy(windir, 1024u, L"C:\\Windows");
+    config_dir_w(cwd, 1024u);
+    if (arg1 && arg2) {
+        StringCchPrintfW(cmd, 8192u,
+            L"\"%ls\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%ls\" \"%ls\" \"%ls\"",
+            windir, script, arg1, arg2);
+    } else {
+        StringCchPrintfW(cmd, 8192u,
+            L"\"%ls\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%ls\"",
+            windir, script);
+    }
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof si);
+    memset(&pi, 0, sizeof pi);
+    si.cb = sizeof si;
+    BOOL ok = CreateProcessW(NULL, cmd, NULL, NULL, FALSE,
+                             CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, NULL, cwd, &si, &pi);
+    if (!ok) return 0;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return 1;
+}
+
+static const char *WIN_UPDATE_CHECK_SCRIPT =
+    "$ErrorActionPreference = 'Stop'\n"
+    "$dir = Join-Path $env:APPDATA 'blooddock'\n"
+    "[void][System.IO.Directory]::CreateDirectory($dir)\n"
+    "$rc = Join-Path $dir 'update-check.rc'\n"
+    "$errf = Join-Path $dir 'update-check.error'\n"
+    "try {\n"
+    "  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12\n"
+    "  $url = $env:BLOODDOCK_UPDATE_API_URL\n"
+    "  if (-not $url) { $url = 'https://api.github.com/repos/disc0nct/BloodDock/releases/latest' }\n"
+    "  $r = Invoke-WebRequest -UseBasicParsing -Uri $url -Headers @{ 'User-Agent' = 'BloodDock' } -TimeoutSec 30\n"
+    "  [IO.File]::WriteAllText((Join-Path $dir 'update-check.json'), $r.Content)\n"
+    "  [IO.File]::WriteAllText($rc, '0')\n"
+    "} catch {\n"
+    "  [IO.File]::WriteAllText($errf, $_.Exception.Message)\n"
+    "  [IO.File]::WriteAllText($rc, '1')\n"
+    "}\n";
+
+static const char *WIN_UPDATE_INSTALL_SCRIPT =
+    "$ErrorActionPreference = 'Stop'\n"
+    "$dir = Join-Path $env:APPDATA 'blooddock'\n"
+    "$rc = Join-Path $dir 'update-install.rc'\n"
+    "$errf = Join-Path $dir 'update-install.error'\n"
+    "$logf = Join-Path $dir 'update-install.log'\n"
+    "$parentPid = [int]$args[0]\n"
+    "$exePath = [string]$args[1]\n"
+    "function Fail([string]$m) { [IO.File]::WriteAllText($errf, $m); [IO.File]::WriteAllText($rc, '1'); exit 1 }\n"
+    "try {\n"
+    "  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12\n"
+    "  $pkgUrl = ([IO.File]::ReadAllText((Join-Path $dir 'update-package.url'))).Trim()\n"
+    "  $sumsUrl = ([IO.File]::ReadAllText((Join-Path $dir 'update-sums.url'))).Trim()\n"
+    "  $kind = ([IO.File]::ReadAllText((Join-Path $dir 'update-kind'))).Trim()\n"
+    "  if ($kind -ne 'zip') { Fail ('unsupported update kind ' + $kind) }\n"
+    "  if (-not $pkgUrl -or -not $sumsUrl) { Fail 'missing package URL' }\n"
+    "  $name = [IO.Path]::GetFileName(([Uri]$pkgUrl).AbsolutePath)\n"
+    "  if (-not $name) { Fail 'missing package name' }\n"
+    "  $work = Join-Path $env:TEMP ('BloodDock-update-' + [Guid]::NewGuid().ToString('N'))\n"
+    "  [void][IO.Directory]::CreateDirectory($work)\n"
+    "  $pkg = Join-Path $work $name\n"
+    "  $sums = Join-Path $work 'SHA256SUMS'\n"
+    "  Invoke-WebRequest -UseBasicParsing -Uri $pkgUrl -OutFile $pkg -TimeoutSec 120\n"
+    "  Invoke-WebRequest -UseBasicParsing -Uri $sumsUrl -OutFile $sums -TimeoutSec 30\n"
+    "  $expected = ''\n"
+    "  foreach ($line in (Get-Content -LiteralPath $sums)) {\n"
+    "    $parts = $line.Trim() -split '\\s+', 2\n"
+    "    if ($parts.Count -ge 2 -and $parts[1].Trim().TrimStart('*') -eq $name) { $expected = $parts[0].Trim().ToLowerInvariant(); break }\n"
+    "  }\n"
+    "  if (-not $expected) { Fail 'checksum entry missing' }\n"
+    "  $actual = (Get-FileHash -LiteralPath $pkg -Algorithm SHA256).Hash.ToLowerInvariant()\n"
+    "  if ($expected -ne $actual) { Fail 'checksum mismatch' }\n"
+    "  $extract = Join-Path $work 'extract'\n"
+    "  Expand-Archive -LiteralPath $pkg -DestinationPath $extract -Force\n"
+    "  $newExe = Get-ChildItem -LiteralPath $extract -Recurse -Filter 'BloodDock.exe' -File | Select-Object -First 1\n"
+    "  if (-not $newExe) { Fail 'BloodDock.exe missing from archive' }\n"
+    "  $stage = Split-Path -Parent $newExe.FullName\n"
+    "  $destDir = Split-Path -Parent $exePath\n"
+    "  if (-not $destDir) { Fail 'missing install directory' }\n"
+    "  [IO.File]::WriteAllText($rc, '0')\n"
+    "  $deadline = (Get-Date).AddSeconds(45)\n"
+    "  while ((Get-Process -Id $parentPid -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 100 }\n"
+    "  foreach ($item in (Get-ChildItem -LiteralPath $stage -Force)) {\n"
+    "    $target = Join-Path $destDir $item.Name\n"
+    "    if ($item.PSIsContainer) { if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }; Copy-Item -LiteralPath $item.FullName -Destination $destDir -Recurse -Force }\n"
+    "    else { Copy-Item -LiteralPath $item.FullName -Destination $target -Force }\n"
+    "  }\n"
+    "  $destExe = Join-Path $destDir 'BloodDock.exe'\n"
+    "  if (-not (Test-Path -LiteralPath $destExe)) { throw 'installed BloodDock.exe missing' }\n"
+    "  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue\n"
+    "  Start-Process -FilePath $destExe -WorkingDirectory $destDir\n"
+    "} catch {\n"
+    "  [IO.File]::WriteAllText($logf, $_.Exception.ToString())\n"
+    "  [IO.File]::WriteAllText($errf, $_.Exception.Message)\n"
+    "  [IO.File]::WriteAllText($rc, '1')\n"
+    "  if (-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) -and $exePath -and (Test-Path -LiteralPath $exePath)) { try { Start-Process -FilePath $exePath -WorkingDirectory (Split-Path -Parent $exePath) } catch {} }\n"
+    "  exit 1\n"
+    "}\n";
+
+int bd_update_check_start(void) {
+    wchar_t dir[1024], script[1200], rc[1200], errf[1200], jsonf[1200];
+    config_dir_w(dir, 1024u);
+    CreateDirectoryW(dir, NULL);
+    StringCchPrintfW(script, 1200u, L"%ls\\update-check.ps1", dir);
+    StringCchPrintfW(rc, 1200u, L"%ls\\update-check.rc", dir);
+    StringCchPrintfW(errf, 1200u, L"%ls\\update-check.error", dir);
+    StringCchPrintfW(jsonf, 1200u, L"%ls\\update-check.json", dir);
+    DeleteFileW(rc);
+    DeleteFileW(errf);
+    DeleteFileW(jsonf);
+    if (!write_utf8_file_w(script, WIN_UPDATE_CHECK_SCRIPT)) return 0;
+    return spawn_hidden_powershell(script, NULL, NULL);
+}
+
+int bd_update_install_start(void) {
+    wchar_t dir[1024], script[1200], rc[1200], errf[1200], logf[1200], exe[1024], pid[32];
+    config_dir_w(dir, 1024u);
+    CreateDirectoryW(dir, NULL);
+    StringCchPrintfW(script, 1200u, L"%ls\\update-install.ps1", dir);
+    StringCchPrintfW(rc, 1200u, L"%ls\\update-install.rc", dir);
+    StringCchPrintfW(errf, 1200u, L"%ls\\update-install.error", dir);
+    StringCchPrintfW(logf, 1200u, L"%ls\\update-install.log", dir);
+    DeleteFileW(rc);
+    DeleteFileW(errf);
+    DeleteFileW(logf);
+    DWORD n = GetModuleFileNameW(NULL, exe, 1024u);
+    if (n == 0u || n >= 1024u) return 0;
+    StringCchPrintfW(pid, 32u, L"%lu", (unsigned long)GetCurrentProcessId());
+    if (!write_utf8_file_w(script, WIN_UPDATE_INSTALL_SCRIPT)) return 0;
+    return spawn_hidden_powershell(script, pid, exe);
+}

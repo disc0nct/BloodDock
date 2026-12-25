@@ -35,6 +35,14 @@ Run the wrapper in a terminal to see errors:
 
 Check that the package installed both `BloodDock` and `libwgpu_native.so` under `/usr/lib/blooddock` or `/usr/lib64/blooddock`, and that `libX11`/`libXext` are present. The wrapper chooses the correct lib directory automatically.
 
+### Windows does not start or shows an error dialog
+
+Startup failures are appended to `%APPDATA%\blooddock\blooddock.log` and shown in a native error dialog; `BloodDock is already running.` is logged without a popup. Inspect the log:
+
+```powershell
+Get-Content "$env:APPDATA\blooddock\blooddock.log" -Tail 40
+```
+
 ## The dock is not visible
 
 - **Auto-hide enabled**: the dock hides off-screen by design. Move the pointer into the edge trigger strip. If the strip is too narrow, increase **Preferences → Behavior → Edge trigger** (up to 12 px). Hide delay only affects how quickly the dock hides after leaving; it does not affect revealing.
@@ -53,17 +61,17 @@ Check that the package installed both `BloodDock` and `libwgpu_native.so` under 
 
 ## Apps or icons are missing
 
-- **Pinned app missing**: check `~/.config/blooddock/apps.conf`. Each line is a desktop entry stem (for example `firefox`), not a full path. Use **Preferences → Pinned Applications** to add/remove apps.
-- **Newly installed app not listed**: BloodDock scans standard application directories at startup; restart it after installing apps.
-- **Generic monogram tile instead of an icon**: the icon theme does not provide a decodable PNG for that desktop entry. Install an icon-theme PNG or a `.png` in a standard hicolor size (16–256 px) or `/usr/share/pixmaps`; SVG-only themes are not used as a fallback image. Broken symlinks are skipped and the next candidate is tried.
-- **Running app not shown as running**: running windows are matched by EWMH class/desktop-entry aliases. Some apps set an unusual `WM_CLASS`; check the app's `.desktop` `StartupWMClass`.
-- **Workspace filtering hides an app**: if **Show only the current workspace's running apps** is on, running-only apps and indicators appear only for windows on the current EWMH desktop (sticky windows and pinned apps remain).
+- **Pinned app missing**: on Linux check `~/.config/blooddock/apps.conf`; on Windows check `%APPDATA%\blooddock\apps.conf`. Each line is an app id/stem (for example `firefox` or Calculator's `calculator`), not a full path. Use **Preferences → Pinned Applications** to add/remove/reorder apps.
+- **Newly installed app not listed**: BloodDock scans applications at startup; restart it after installing apps. On Windows this scans Start Menu `.lnk` shortcuts and packaged UWP/Microsoft Store apps from `AppsFolder`.
+- **Generic monogram tile instead of an icon**: on Linux the icon theme does not provide a decodable PNG or usable SVG for that desktop entry. Install an icon-theme PNG or a `.png` in a standard hicolor size (16–256 px) or `/usr/share/pixmaps`; SVG-only themes are rasterized only when `rsvg-convert` (for example the `librsvg2-bin` package) is on `PATH`, with results cached under `~/.cache/blooddock`. Broken symlinks are skipped and the next candidate is tried. On Windows, install a shell icon for the app or shortcut; UWP icons come from the AppsFolder shell icon list.
+- **Running app not shown as running**: on Linux running windows are matched by EWMH class/desktop-entry aliases; some apps need the `.desktop` `StartupWMClass`. On Windows running windows are matched by process/class key, or by normalized window title for UWP `ApplicationFrameWindow` windows.
+- **Workspace filtering hides an app**: if **Show only the current workspace's running apps** is on, running-only apps and indicators appear only for windows on the current EWMH desktop on Linux or current virtual desktop on Windows (sticky windows and pinned apps remain).
 
 ## Preferences
 
 ### Preferences changes do not stick
 
-- Changes made in Preferences save automatically to `~/.config/blooddock/settings.conf`.
+- Changes made in Preferences save automatically to `~/.config/blooddock/settings.conf` on Linux or `%APPDATA%\blooddock\settings.conf` on Windows.
 - Manual edits to `settings.conf` or `apps.conf` require restarting BloodDock.
 - Out-of-range values are clamped on load; malformed values fall back to defaults.
 - **Reset to defaults** restores default settings and disables start at login.
@@ -74,15 +82,16 @@ Update to the current build: vertical action menus widen the dock to `144 px` wh
 
 ### Settings window appears in an odd place
 
-Preferences is positioned with EWMH `_NET_MOVERESIZE_WINDOW`. Some window managers ignore that request for certain window types; move the window manually. The dock still stays visible as a live preview regardless of position.
+On Linux Preferences is positioned with EWMH `_NET_MOVERESIZE_WINDOW`. Some window managers ignore that request for certain window types; move the window manually. The dock still stays visible as a live preview regardless of position. On Windows Preferences and the preview card follow the dock monitor's DPI scale.
 
 ## Hover window preview
 
 ### Preview card does not appear
 
 - Rest the pointer on an icon for at least **350 ms**. Moving between icons restarts the delay.
-- The preview is suppressed while the action strip, Preferences, or auto-hide is active.
+- The preview is suppressed while the action strip, Preferences, or auto-hide is active. Opening or closing Preferences or the action strip clears hover state, so a preview does not reappear with the pointer elsewhere.
 - Closed pinned apps show no preview card. A running app with no open window shows **Running in background** / **No open window**; a minimized or hidden window shows **Window minimized or hidden** instead of a stale image.
+- Apps with several windows show the active window (or the first open window); a multi-window picker is not implemented yet.
 
 ### Thumbnail is blank, frozen, or only updates slowly
 
@@ -109,11 +118,11 @@ cat ~/.config/autostart/blooddock.desktop
 
 ### Turning start at login off leaves a file
 
-Disabling rewrites the entry with `Hidden=true` and `X-GNOME-Autostart-enabled=false` instead of deleting it. Remove `$XDG_CONFIG_HOME/autostart/blooddock.desktop` manually if you prefer no file at all.
+On Linux, disabling rewrites the entry with `Hidden=true` and `X-GNOME-Autostart-enabled=false` instead of deleting it. Remove `$XDG_CONFIG_HOME/autostart/blooddock.desktop` manually if you prefer no file at all. On Windows, disabling removes `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BloodDock.lnk` and any legacy `BloodDock.cmd`.
 
 ## Wayland and XWayland
 
-- BloodDock opens an X11 window through XWayland in Wayland sessions.
+- BloodDock opens an X11 window through XWayland in Wayland sessions; a native Wayland layer-shell backend is not implemented yet.
 - Global window placement/raise requests are subject to your compositor's XWayland policy.
 - With workspace filtering enabled, BloodDock disables its `/proc` process-name fallback so apps from other workspaces are not pulled in from process names alone.
 - For native Wayland-only applications with no XWayland window, running detection depends on the fallback and may be incomplete.
@@ -133,17 +142,16 @@ ps -o pid,pcpu,pmem,etime,args -p "$(pgrep -x BloodDock | head -1)"
 
 ### Update check fails
 
-- The check needs network access to `api.github.com` and either `curl` or `wget` on `PATH`.
-- Status `Update check failed` means the request failed, timed out (8 s), or the release JSON did not contain the expected assets.
-- Try **Check for updates** again after fixing connectivity; transient files live in `~/.config/blooddock/update-check.*`.
+- On Linux the check needs network access to `api.github.com` and either `curl` or `wget` on `PATH`; transient files live in `~/.config/blooddock/update-check.*`.
+- On Windows the hidden `update-check.ps1` helper needs network access to `api.github.com` and PowerShell; transient files live in `%APPDATA%\blooddock\update-check.*` (`update-check.error` holds the failure detail).
+- Status `Update check failed` means the request failed, timed out, or the release JSON did not contain the expected assets.
+- Try **Check for updates** again after fixing connectivity; `BLOODDOCK_UPDATE_API_URL` can point checks at a local fixture server for testing.
 
 ### Install update fails
 
-- Installation uses `pkexec`, so a polkit authentication dialog is required and the system package manager (`apt-get`/`dpkg`, or `dnf`/`yum`/`zypper`) must exist.
-- Checksum mismatches abort before installation; the downloaded package and `SHA256SUMS` are verified with `sha256sum -c` inside the config directory.
-- Details are written to `~/.config/blooddock/update-install.log` and a short reason to `update-install.error`; the Updates card shows the error reason.
-- If the release does not contain both `.deb` and `.rpm` assets plus `SHA256SUMS`, the updater reports that no downloadable package is available.
-- On success BloodDock schedules a relaunch through its launcher after about one second; if the launcher is missing, restart BloodDock manually.
+- **Linux:** installation uses `pkexec`, so a polkit authentication dialog is required and the system package manager (`apt-get`/`dpkg`, or `dnf`/`yum`/`zypper`) must exist. Checksum mismatches abort before installation; the downloaded package and `SHA256SUMS` are verified with `sha256sum -c` inside the config directory. Details are written to `~/.config/blooddock/update-install.log` and a short reason to `update-install.error`; the Updates card shows the error reason. On success BloodDock schedules a relaunch through its launcher after about one second; if the launcher is missing, restart BloodDock manually.
+- **Windows:** the hidden `update-install.ps1` helper downloads the portable ZIP and `SHA256SUMS` into a temporary folder, verifies SHA-256 with `Get-FileHash`, extracts the ZIP, waits up to 45 s for the running dock to exit, replaces the install folder files, and starts `BloodDock.exe`. Failures are written to `%APPDATA%\blooddock\update-install.error` and `update-install.log`; the Updates card shows the short error reason.
+- If the release does not contain the expected platform assets plus `SHA256SUMS`, the updater reports that no downloadable package is available.
 
 ## Build and packaging problems
 
@@ -153,3 +161,5 @@ ps -o pid,pcpu,pmem,etime,args -p "$(pgrep -x BloodDock | head -1)"
 - **`blood test` fails with a transient emulator crash**: rerun once; native runs are stable.
 - **Binary cannot find `libwgpu_native.so`**: run through the package wrapper or `source dev-env.sh` before `./run.sh` from a source checkout. Packaged builds set `RUNPATH=$ORIGIN` when `patchelf` is available and the wrapper also exports `LD_LIBRARY_PATH`.
 - **Package script RUNPATH**: install `patchelf` to stamp `RUNPATH=$ORIGIN`; if it is absent the script still builds packages and the wrapper's `LD_LIBRARY_PATH` fallback finds the bundled library.
+- **Linux smoke test fails under Xvfb**: install `xvfb`, `xfwm4`, `xterm`, `x11-apps`, and `mesa-vulkan-drivers` (lavapipe); run `SMOKE_DEBUG=1 bash tests/linux_smoke.sh ./BloodDock` for diagnostics.
+- **Windows portable ZIP**: run `powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1` from the repo root (prefix Blood/LLVM to `PATH`). The script writes `dist\BloodDock-<version>-windows-x64.zip` and checks the Blood GUI subsystem in CI.

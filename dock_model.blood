@@ -15,6 +15,7 @@ pub struct ReleaseInfo {
     pub deb_url: str
     pub rpm_url: str
     pub sums_url: str
+    pub win_url: str
 }
 
 /// One application row from the Windows native helper.
@@ -594,6 +595,7 @@ pub fn parse_release_info(json: str) -> Option<ReleaseInfo> {
     let deb_url = ""
     let rpm_url = ""
     let sums_url = ""
+    let win_url = ""
     for u in urls {
         if u.ends_with(".deb") && deb_url.len == 0u64 {
             deb_url = u.clone()
@@ -601,10 +603,18 @@ pub fn parse_release_info(json: str) -> Option<ReleaseInfo> {
             rpm_url = u.clone()
         } else if u.ends_with("SHA256SUMS") && sums_url.len == 0u64 {
             sums_url = u.clone()
+        } else if u.ends_with(".zip") && win_url.len == 0u64 {
+            win_url = u.clone()
         }
     }
-    if deb_url.len == 0u64 || rpm_url.len == 0u64 || sums_url.len == 0u64 { return .None }
-    .Some(ReleaseInfo { version: version, tag: tag, deb_url: deb_url, rpm_url: rpm_url, sums_url: sums_url })
+    if sums_url.len == 0u64 { return .None }
+    if deb_url.len == 0u64 && rpm_url.len == 0u64 && win_url.len == 0u64 { return .None }
+    .Some(ReleaseInfo { version: version, tag: tag, deb_url: deb_url, rpm_url: rpm_url, sums_url: sums_url, win_url: win_url })
+}
+
+/// Picks the download URL for the current platform and package kind.
+pub fn update_asset_url(windows: bool, kind: str, rel: ReleaseInfo) -> str {
+    if windows { rel.win_url.clone() } else if kind == "rpm" { rel.rpm_url.clone() } else { rel.deb_url.clone() }
 }
 
 /// Returns the 64-char hex digest for `asset` from a SHA256SUMS file, or empty string.
@@ -651,6 +661,17 @@ pub fn preview_dwell_ready(now_ns: u64, since_ns: u64) -> bool {
 /// running processes and apps with open windows do.
 pub fn preview_eligible(proc_running: bool, window_count: u64) -> bool {
     proc_running || window_count > 0u64
+}
+
+/// Computes the destination pinned icon index for a pointer drag along the dock axis.
+pub fn drag_reorder_target(from: u64, start_pos: f32, cur_pos: f32, stride: f32, pinned_count: u64) -> u64 {
+    if pinned_count == 0u64 || stride <= 0.0 { return from }
+    let raw = (cur_pos - start_pos) / stride
+    let steps: i64 = if raw >= 0.0 { (raw + 0.5).to_i64() } else { (raw - 0.5).to_i64() }
+    let target = from.to_i64() + steps
+    let maxv = (pinned_count - 1u64).to_i64()
+    let clamped = if target < 0i64 { 0i64 } else if target > maxv { maxv } else { target }
+    clamped.to_u64()
 }
 
 /// Picks the active window when it belongs to the app, else the first open window, else 0.

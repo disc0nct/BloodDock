@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.3.0" date="2026-12-25">
+      <description>
+        <p>Adds the Windows updater, UWP app discovery, virtual-desktop filtering, drag reorder, optional SVG icon fallback, preview buffer/texture reuse, installer uninstall support, and Linux live smoke verification.</p>
+      </description>
+    </release>
     <release version="1.2.1" date="2026-12-25">
       <description>
         <p>Windows fixes: launch without a console window, remove the dark fill around rounded dock corners, and show hover previews only for running or open apps.</p>

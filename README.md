@@ -13,7 +13,7 @@
 
 ## Highlights
 
-- **Pinned + running apps** — desktop-entry discovery, icon themes, and running-only icons after a hairline separator; Start Menu discovery and cached shell icons on Windows.
+- **Pinned + running apps** — desktop-entry discovery, icon themes (with optional SVG fallback on Linux), running-only icons after a hairline separator, and drag-to-reorder pinned icons; Start Menu + UWP AppsFolder discovery and cached shell icons on Windows.
 - **Smart first run** — starts with your web browser, file manager, terminal, and text editor pinned.
 - **Smooth zoom** — continuous bell-curve magnification with springy neighbour spacing.
 - **Hover window previews** — rest on a running or open app for 350 ms to see a smooth ~30 fps thumbnail of its active (or first) window with the app name and window title; the card never steals focus or clicks and hides when the pointer leaves. Closed pinned apps do not show previews.
@@ -22,7 +22,7 @@
 - **Blood + Neon by default** — Blood, Midnight, and Graphite themes with Glass, Solid, Outline, and Neon finishes.
 - **Tabbed Preferences** — Appearance, Behavior, Placements, and Pinned Applications; the dock stays visible as a live preview.
 - **Behavior controls** — hide delay, edge trigger width, current-workspace-only running apps, start at login, and update checks.
-- **Built-in updater** — background GitHub Releases check, SHA256 verification, and automatic package install/restart on Linux.
+- **Built-in updater** — background GitHub Releases check, SHA256 verification, and automatic package install/restart on Linux; Windows downloads the verified portable ZIP and replaces/restarts the dock.
 - **Auto-hide** — full off-screen auto-hide, or **intelligent auto-hide** that stays visible on a clear desktop and hides only when a window overlaps the dock; pauses while Preferences is open.
 - **Native backends** — one persistent X11/EWMH controller on Linux and a native Win32/D3D12 host on Windows 11 (preview).
 
@@ -34,6 +34,7 @@
 |---|---|
 | Left click | Launch, focus, or minimize the active app |
 | Hover | Smooth bell-curve zoom; rest 350 ms on a running app for a live preview card |
+| Drag a pinned icon | Reorder pinned apps (also Up/Down in Preferences) |
 | Middle click | New window/instance |
 | Right click | Action strip: Open, New, Close, Pin (running apps) / Unpin (pinned apps), Settings, Quit, Back |
 | Right click → Settings | Tabbed Preferences with live dock preview |
@@ -43,10 +44,10 @@ Configuration lives in `~/.config/blooddock` on Linux or `%APPDATA%\blooddock` o
 
 ## Platforms
 
-- **Linux** — X11/EWMH dock for Debian, Ubuntu, Linux Mint, Fedora, RHEL, and openSUSE; Wayland sessions run through XWayland.
-- **Windows 11 (preview)** — native Win32/D3D12 host that starts without a console window, with Start Menu app discovery, cached shell icons, portable ZIP, PowerShell installer, and best-effort window previews for running apps.
+- **Linux** — X11/EWMH dock for Debian, Ubuntu, Linux Mint, Fedora, RHEL, and openSUSE; Wayland sessions run through XWayland (a native Wayland layer-shell backend is not implemented yet).
+- **Windows 11 (preview)** — native Win32/D3D12 host that starts without a console window, with Start Menu/UWP app discovery, cached shell icons, virtual-desktop filtering, in-app ZIP updates, portable ZIP with uninstall entry, drag reordering, and best-effort window previews for running apps.
 
-Install steps, build prerequisites, and Windows preview limitations live in [Installation](docs/installation.md), [Development](docs/development.md), and [Windows 11](docs/windows.md).
+Install steps, build prerequisites, and platform limitations live in [Installation](docs/installation.md), [Development](docs/development.md), and [Windows 11](docs/windows.md).
 
 ## Documentation
 
@@ -58,7 +59,7 @@ Full guides live in [`docs/`](docs/README.md):
 - [Architecture](docs/architecture.md)
 - [Development](docs/development.md)
 - [Troubleshooting](docs/troubleshooting.md)
-- [Windows 11](docs/windows.md) — native Windows build, install, and preview limitations
+- [Windows 11](docs/windows.md) — native Windows build, install, and behavior
 
 ## License
 

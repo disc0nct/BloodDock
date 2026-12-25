@@ -31,6 +31,7 @@ enum Msg {
     MenuBack
     Pin(u64)
     Remove(u64)
+    ReorderPin(u64, u64)
     AddApp(u64)
     Quit
     Tick
@@ -53,6 +54,9 @@ enum Msg {
     SetTab(u64)
     Hover(u64, f32)
     HoverOut(u64)
+    Press(u64, f32)
+    Release(u64)
+    CancelPress
     PreviewTick
     Watch
     AnimTick
@@ -77,6 +81,7 @@ enum Pending {
     CloseApp(u64)
     Pin(u64)
     Remove(u64)
+    Reorder(u64, u64)
     AddApp(u64)
 }
 
@@ -111,6 +116,10 @@ struct State {
     hover_pos: f32
     hover_on: bool
     hover_idx: i64
+    press_idx: i64
+    press_pos: f32
+    drag_active: bool
+    drag_target: i64
     trig_x: f32
     trig_y: f32
     trig_w: f32
@@ -155,21 +164,9 @@ struct State {
     update_deb_url: str
     update_rpm_url: str
     update_sums_url: str
+    update_win_url: str
     update_status: str
-    preview_visible: bool
-    preview_due: bool
-    preview_app: i64
-    preview_candidate: i64
-    preview_since_ns: u64
-    preview_next_ns: u64
-    preview_target: u64
-    preview_title: str
-    preview_placeholder: str
-    preview_has_frame: bool
-    preview_img: ui.ImageId
-    preview_placed: bool
-    preview_pos_x: f32
-    preview_pos_y: f32
+    preview: PreviewState
 }
 
 fn changes_apps(action: Pending) -> bool {
@@ -177,6 +174,7 @@ fn changes_apps(action: Pending) -> bool {
         Pending.Pin(_) => true
         Pending.AddApp(_) => true
         Pending.Remove(_) => true
+        Pending.Reorder(_, _) => true
         _ => false
     }
 }
@@ -261,10 +259,6 @@ fn advance_dock_anim(mut s: State, now_ns: u64) {
 
 fn begin_update_check(mut s: State) needs { X11Dock } {
     if s.update_busy { return }
-    if X11Dock.bd_platform() == 2i32 {
-        s.update_status = "Updates are not available in the Windows preview yet."
-        return
-    }
     s.update_busy = true
     s.update_checking = true
     s.update_status = "Checking for updates..."
@@ -277,8 +271,17 @@ fn begin_update_check(mut s: State) needs { X11Dock } {
 
 fn begin_update_install(mut s: State) needs { X11Dock, std.sys.Fs, std.sys.Env } {
     if s.update_busy || !s.update_available || s.update_installed { return }
-    let kind = update_package_kind()
-    let url = if kind == "rpm" { s.update_rpm_url.clone() } else { s.update_deb_url.clone() }
+    let windows = X11Dock.bd_platform() == 2i32
+    let kind = if windows { "zip" } else { update_package_kind() }
+    let rel = ReleaseInfo {
+        version: s.update_latest.clone()
+        tag: s.update_tag.clone()
+        deb_url: s.update_deb_url.clone()
+        rpm_url: s.update_rpm_url.clone()
+        sums_url: s.update_sums_url.clone()
+        win_url: s.update_win_url.clone()
+    }
+    let url = update_asset_url(windows, kind, rel)
     if url.len == 0u64 || s.update_sums_url.len == 0u64 {
         s.update_status = "This release has no downloadable package."
         return
@@ -305,6 +308,7 @@ fn poll_update_progress(mut s: State) -> bool needs { std.sys.Fs, std.sys.Env } 
             s.update_deb_url = rel.deb_url.clone()
             s.update_rpm_url = rel.rpm_url.clone()
             s.update_sums_url = rel.sums_url.clone()
+            s.update_win_url = rel.win_url.clone()
             if version_newer(rel.version, APP_VERSION) {
                 s.update_available = true
                 s.update_installed = false
@@ -325,7 +329,7 @@ fn poll_update_progress(mut s: State) -> bool needs { std.sys.Fs, std.sys.Env } 
             if code == "0" {
                 s.update_available = false
                 s.update_installed = true
-                s.update_status = "Update installed — restarting BloodDock..."
+                s.update_status = "Update installed - restarting BloodDock..."
                 s.update_pending_restart = true
             } else {
                 let err = update_install_error()
@@ -349,12 +353,12 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
         focus: ui.PanelFocus.NoKey
     }
     sh.window_with(.Main, DOCK_TITLE, ui.app.WindowSpec { kind: main_kind })
-    if s.preview_visible || s.preview_candidate >= 0i64 || s.hover_on {
+    if s.preview.visible || s.preview.candidate >= 0i64 || s.hover_on {
         let pk = ui.app.WindowKind.FloatingPanel {
             size: ui.app.Size.new(PREVIEW_CARD_W, PREVIEW_CARD_H)
             focus: ui.PanelFocus.NoKey
             ignores_mouse: true
-            visible: s.preview_visible
+            visible: s.preview.visible
         }
         sh.window_with(.Preview, PREVIEW_TITLE, ui.app.WindowSpec { kind: pk })
     }
@@ -369,7 +373,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     sh.every("poll", std.time.millis(POLL_MS), Msg.Tick)
     if s.auto_on { sh.every("autohide", std.time.millis(WATCH_MS), Msg.Watch) }
     if s.anim_active { sh.every("anim", std.time.millis(ANIM_MS), Msg.AnimTick) }
-    if s.hover_on || s.preview_visible || s.preview_candidate >= 0i64 {
+    if s.hover_on || s.preview.visible || s.preview.candidate >= 0i64 {
         sh.every("preview", std.time.millis(PREVIEW_MS), Msg.PreviewTick)
     }
     if s.watch_fd >= 0i32 { sh.fd(s.watch_fd, Msg.Watch) }
@@ -452,17 +456,21 @@ fn icons_input(s: State, i: u64, mut v: ui.View<Msg>) {
     v.on_input(|move e| -> ui.Reply<Msg> {
         let fx0 = if e.rect.w > 0.0 { e.x / e.rect.w } else { 0.5 }
         let fy0 = if e.rect.h > 0.0 { e.y / e.rect.h } else { 0.5 }
-        let fx = if fx0 < 0.0 { 0.0 } else if fx0 > 1.0 { 1.0 } else { fx0 }
-        let fy = if fy0 < 0.0 { 0.0 } else if fy0 > 1.0 { 1.0 } else { fy0 }
-        let coord = if vertical { center + (fy - 0.5) * cell } else { center + (fx - 0.5) * cell }
+        let coord = if vertical { center + (fy0 - 0.5) * cell } else { center + (fx0 - 0.5) * cell }
         match e.kind {
             ui.InputKind.Move => .Send(Msg.Hover(i, coord))
             ui.InputKind.Leave => .Send(Msg.HoverOut(i))
             ui.InputKind.Down { button, .. } => match button {
-                ui.Button.Left => .Send(Msg.Click(i))
+                ui.Button.Left => .Send(Msg.Press(i, coord))
                 ui.Button.Middle => .Send(Msg.New(i))
                 ui.Button.Right => .Send(Msg.Menu(i))
             }
+            ui.InputKind.Up { button, .. } => if button is ui.Button.Left {
+                .Send(Msg.Release(i))
+            } else {
+                .Take
+            }
+            ui.InputKind.Cancel => .Send(Msg.CancelPress)
             _ => .Pass
         }
     })
@@ -875,6 +883,12 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
                                 v.text("name", s.apps[i].entry.name, label_st)
                                 v.text("stem", s.apps[i].entry.stem, hint_st)
                                 v.space()
+                                if i > 0u64 {
+                                    v.button_styled("up", "Up", small_st, Msg.ReorderPin(i, i - 1u64))
+                                }
+                                if i + 1u64 < npins {
+                                    v.button_styled("down", "Down", small_st, Msg.ReorderPin(i, i + 1u64))
+                                }
                                 if npins > 1u64 {
                                     v.button_styled("remove", "Remove", small_st, Msg.Remove(i))
                                 } else {
@@ -941,17 +955,17 @@ fn draw_preview(s: State, mut v: ui.View<Msg>) {
         radius: 2.0
     })
     let info_st = v.style(ui.Style { clip_children: true })
-    let idx = if s.preview_app >= 0i64 { s.preview_app.to_u64() } else { 0u64 }
-    let valid = s.preview_visible && s.preview_app >= 0i64 && s.preview_app.to_u64() < s.apps.len()
-    let app_name = if valid { s.apps[idx].entry.name.clone() } else { "BloodDock".clone() }
-    let title_txt = if valid && s.preview_title.len > 0u64 { s.preview_title.clone() } else { "Preview unavailable".clone() }
-    let ph_txt = if valid && s.preview_placeholder.len > 0u64 { s.preview_placeholder.clone() } else { "No window preview".clone() }
-    let has_frame = valid && s.preview_has_frame && !s.preview_img.is_none()
+    let idx = if s.preview.app >= 0i64 { s.preview.app.to_u64() } else { 0u64 }
+    let valid = s.preview.visible && s.preview.app >= 0i64 && s.preview.app.to_u64() < s.apps.len()
+    let app_name = if valid { s.apps[idx].entry.name.clone() } else { "BloodDock" }
+    let title_txt = if valid && s.preview.title.len > 0u64 { s.preview.title.clone() } else { "Preview unavailable" }
+    let ph_txt = if valid && s.preview.placeholder.len > 0u64 { s.preview.placeholder.clone() } else { "No window preview" }
+    let has_frame = valid && s.preview.has_frame && !s.preview.img.is_none()
 
     v.col("preview_root", ui.Box { w: .Fill, h: .Fill, style: card_st, gap: 8.0 }) { mut v =>
         v.stack("thumb_box", ui.Box { w: .Fill, h: .Fixed { pt: 166.0 }, style: thumb_st, align: .Center, justify: .Center }) { mut v =>
             if has_frame {
-                v.image("thumb", ui.Size { w: 296.0, h: 166.0 }, s.preview_img)
+                v.image("thumb", ui.Size { w: 296.0, h: 166.0 }, s.preview.img)
             } else {
                 v.col("thumb_ph", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
                     v.rect("bar", ui.Box { w: .Fixed { pt: 26.0 }, h: .Fixed { pt: 3.0 }, style: bar_st })
@@ -983,8 +997,23 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         Msg.Remove(i) => { s.pending = Pending.Remove(i); s.menu_app = -1i64 }
         Msg.AddApp(j) => { s.pending = Pending.AddApp(j) }
         Msg.Quit => cmds.quit()
-        Msg.Menu(i) => { s.menu_app = i.to_i64(); s.menu_age = 0u64; s.hover_on = false }
-        Msg.MenuBack => { s.menu_app = -1i64 }
+        Msg.Menu(i) => {
+            s.menu_app = i.to_i64()
+            s.menu_age = 0u64
+            s.hover_on = false
+            s.hover_idx = -1i64
+            s.preview.candidate = -1i64
+            s.preview.since_ns = 0u64
+            s.preview.due = false
+            s.preview.hide()
+        }
+        Msg.MenuBack => {
+            s.menu_app = -1i64
+            s.hover_on = false
+            s.hover_idx = -1i64
+            s.preview.candidate = -1i64
+            s.preview.since_ns = 0u64
+        }
         Msg.Tick => {
             s.poll_due = true
             if s.menu_app >= 0i64 {
@@ -995,6 +1024,11 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         Msg.OpenSettings => {
             s.menu_app = -1i64
             s.hover_on = false
+            s.hover_idx = -1i64
+            s.preview.candidate = -1i64
+            s.preview.since_ns = 0u64
+            s.preview.due = false
+            s.preview.hide()
             s.settings_open = true
             s.settings_placed = false
             set_dock_hidden(mut s, false)
@@ -1007,6 +1041,12 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.settings_placed = false
             s.settings_icon_done = false
             s.logo_img = ui.ImageId.none()
+            s.hover_on = false
+            s.hover_idx = -1i64
+            s.preview.candidate = -1i64
+            s.preview.since_ns = 0u64
+            s.preview.due = false
+            s.preview.hide()
         }
         Msg.SetIconSize(v) => { s.settings.icon_size = px_u64(v); s.settings = s.settings.clamped(); s.settings_dirty = true }
         Msg.SetZoom(v) => { s.settings.zoom_pct = px_u64(v); s.settings = s.settings.clamped(); s.settings_dirty = true }
@@ -1056,19 +1096,64 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         Msg.SetTab(i) => { s.settings_tab = if i > 3u64 { 0u8 } else { i.to_u8() } }
         Msg.Hover(i, pos) => {
-            s.hover_pos = pos
-            s.hover_on = true
-            s.hover_idx = i.to_i64()
-        }
-        Msg.HoverOut(i) => {
-            if s.hover_idx == i.to_i64() {
-                s.hover_on = false
-                s.hover_idx = -1i64
-                s.preview_candidate = -1i64
-                s.preview_since_ns = 0u64
+            if !s.settings_open && s.menu_app < 0i64 {
+                s.hover_pos = pos
+                s.hover_on = true
+                s.hover_idx = i.to_i64()
+                if s.press_idx == i.to_i64() && i < s.apps.len() && s.apps[i].pinned {
+                    if !s.drag_active && ((pos - s.press_pos > 7.0) || (s.press_pos - pos > 7.0)) {
+                        s.drag_active = true
+                        s.drag_target = i.to_i64()
+                    }
+                    if s.drag_active {
+                        let pn = pinned_count(s.apps)
+                        let stride = cell_px(s.fit).to_f32() + s.fit.spacing.to_f32()
+                        s.drag_target = drag_reorder_target(i, s.press_pos, pos, stride, pn).to_i64()
+                    }
+                }
             }
         }
-        Msg.PreviewTick => { s.preview_due = true }
+        Msg.HoverOut(i) => {
+            if s.press_idx < 0i64 && s.hover_idx == i.to_i64() {
+                s.hover_on = false
+                s.hover_idx = -1i64
+                s.preview.candidate = -1i64
+                s.preview.since_ns = 0u64
+            }
+        }
+        Msg.Press(i, pos) => {
+            s.press_idx = i.to_i64()
+            s.press_pos = pos
+            s.drag_active = false
+            s.drag_target = i.to_i64()
+        }
+        Msg.Release(i) => {
+            if s.press_idx == i.to_i64() {
+                if s.drag_active {
+                    if s.drag_target != s.press_idx && s.drag_target >= 0i64 {
+                        s.pending = Pending.Reorder(s.press_idx.to_u64(), s.drag_target.to_u64())
+                    }
+                    s.hover_on = false
+                    s.hover_idx = -1i64
+                    s.preview.candidate = -1i64
+                    s.preview.since_ns = 0u64
+                } else {
+                    s.pending = Pending.Click(i)
+                }
+            }
+            s.press_idx = -1i64
+            s.press_pos = 0.0
+            s.drag_active = false
+            s.drag_target = -1i64
+        }
+        Msg.CancelPress => {
+            s.press_idx = -1i64
+            s.press_pos = 0.0
+            s.drag_active = false
+            s.drag_target = -1i64
+        }
+        Msg.ReorderPin(from, to) => { s.pending = Pending.Reorder(from, to) }
+        Msg.PreviewTick => { s.preview.due = true }
         Msg.Watch => { s.watch_due = true }
         Msg.AnimTick => { s.anim_due = true }
     }
@@ -1105,7 +1190,7 @@ fn apply_action(mut s: State, action: Pending) needs { std.sys.Process, std.sys.
         Pending.Pin(i) => {
             if i < s.apps.len() && !s.apps[i].pinned {
                 let stem = s.apps[i].entry.stem.clone()
-                let spec = pin_config_spec(stem.clone(), s.apps[i].entry.source_path.clone(), os_is_windows())
+                let spec = pin_config_spec(stem, s.apps[i].entry.source_path.clone(), os_is_windows())
                 if spec.len > 0u64 {
                     append_config_entry(s.config_file, spec)
                     let app = s.apps[i].clone()
@@ -1129,6 +1214,34 @@ fn apply_action(mut s: State, action: Pending) needs { std.sys.Process, std.sys.
                 let stem = s.apps[i].entry.stem.clone()
                 remove_config_entry(s.config_file, stem)
                 let _ = try { Option<DockApp>.Some(s.apps.remove(i)?) } catch { NotFound {} => Option<DockApp>.None }
+            }
+        }
+        Pending.Reorder(from, to) => {
+            if from < s.apps.len() && to < s.apps.len() && from != to
+                && s.apps[from].pinned && s.apps[to].pinned {
+                let moved = s.apps[from].clone()
+                let next: Vec<DockApp> = []
+                if from < to {
+                    for k in 0..s.apps.len() {
+                        if k == from { continue }
+                        next.push(s.apps[k].clone())
+                        if k == to { next.push(moved.clone()) }
+                    }
+                } else {
+                    for k in 0..s.apps.len() {
+                        if k == from { continue }
+                        if k == to { next.push(moved.clone()) }
+                        next.push(s.apps[k].clone())
+                    }
+                }
+                s.apps = next
+                let ids: Vec<str> = []
+                for k in 0..s.apps.len() {
+                    if s.apps[k].pinned {
+                        ids.push(pin_config_spec(s.apps[k].entry.stem.clone(), s.apps[k].entry.source_path.clone(), os_is_windows()))
+                    }
+                }
+                save_pinned_config(s.config_file, ids)
             }
         }
         Pending.AddApp(j) => {
@@ -1169,24 +1282,15 @@ fn upload_pending_icons(mut r: ui.app.Runner<Win, Msg>, mut s: State, win: Win) 
 }
 
 fn hide_preview(mut s: State) {
-    s.preview_visible = false
-    s.preview_app = -1i64
-    s.preview_target = 0u64
-    s.preview_has_frame = false
-    s.preview_title = ""
-    s.preview_placeholder = ""
-    s.preview_placed = false
-    s.preview_pos_x = 0.0
-    s.preview_pos_y = 0.0
-    s.preview_next_ns = 0u64
+    s.preview.hide()
 }
 
 fn refresh_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.WindowHost, X11Dock } {
-    if s.preview_app < 0i64 || s.preview_app.to_u64() >= s.apps.len() {
+    if s.preview.app < 0i64 || s.preview.app.to_u64() >= s.apps.len() {
         hide_preview(mut s)
         return
     }
-    let idx = s.preview_app.to_u64()
+    let idx = s.preview.app.to_u64()
     let target = preview_window_choice(s.apps[idx].windows.clone(), s.apps[idx].active_win)
     let win_title = ""
     let captured = false
@@ -1194,43 +1298,43 @@ fn refresh_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.Wind
         let tbuf: [u8; 512] = [0u8; 512]
         let tn = X11Dock.bd_preview_title(target, mut tbuf)
         if tn > 0 {
-            let parsed = std.text.from_utf8_slice(tbuf[0..tn.to_u64()]) catch { std.Malformed { .. } => "" }
+            let parsed = std.text.from_utf8_slice(tbuf[0..tn.to_u64()]) catch { std.Malformed { .. } => "Untitled window" }
             win_title = parsed.trim().clone()
         }
         let thumb: [u8; 196544] = [0u8; 196544]
         let cap_ok = X11Dock.bd_preview_capture(target, mut thumb, PREVIEW_THUMB_W, PREVIEW_THUMB_H) == 1i32
         if cap_ok && r.is_open(.Preview) {
-            let old_id = s.preview_img
+            let old_id = s.preview.img
             let new_id = ui.ImageId.none()
             let bytes: [u8] = thumb[0..196544u64]
             let ok = r.with_window(.Preview, |mut sh| {
                 new_id = sh.replace_image(old_id, bytes, PREVIEW_THUMB_W, PREVIEW_THUMB_H)
             })
             if ok && !new_id.is_none() {
-                s.preview_img = new_id
+                s.preview.img = new_id
                 captured = true
             } else if ok {
-                s.preview_img = ui.ImageId.none()
+                s.preview.img = ui.ImageId.none()
             }
         }
     }
-    s.preview_target = target
-    s.preview_has_frame = captured
+    s.preview.target = target
+    s.preview.has_frame = captured
     if captured {
-        s.preview_title = if win_title.len > 0u64 { win_title.clone() } else { "Untitled window".clone() }
-        s.preview_placeholder = ""
+        s.preview.title = if win_title.len > 0u64 { win_title.clone() } else { "Untitled window" }
+        s.preview.placeholder = ""
     } else if target != 0u64 {
-        s.preview_title = if win_title.len > 0u64 { win_title.clone() } else { "Untitled window".clone() }
-        s.preview_placeholder = "Window minimized or hidden".clone()
+        s.preview.title = if win_title.len > 0u64 { win_title.clone() } else { "Untitled window" }
+        s.preview.placeholder = "Window minimized or hidden"
     } else {
         let running = s.apps[idx].proc_running
-        s.preview_title = if running { "Running in background".clone() } else { "No open window".clone() }
-        s.preview_placeholder = "No open window".clone()
+        s.preview.title = if running { "Running in background" } else { "No open window" }
+        s.preview.placeholder = "No open window"
     }
 }
 
 fn preview_card_at(s: State) -> PreviewPos {
-    let idx = if s.preview_app >= 0i64 { s.preview_app.to_u64() } else { 0u64 }
+    let idx = if s.preview.app >= 0i64 { s.preview.app.to_u64() } else { 0u64 }
     let pn = pinned_count(s.apps)
     let st = s.fit
     let along = icon_center_px(st, idx, pn, s.apps.len()) + 16.0
@@ -1241,25 +1345,29 @@ fn preview_card_at(s: State) -> PreviewPos {
 }
 
 fn place_preview_now(mut s: State) needs { X11Dock } {
-    if !s.preview_visible { return }
+    if !s.preview.visible { return }
     let pos = preview_card_at(s)
-    if s.preview_placed && pos.x == s.preview_pos_x && pos.y == s.preview_pos_y { return }
+    if s.preview.placed && pos.x == s.preview.pos_x && pos.y == s.preview.pos_y { return }
     if X11Dock.bd_place_preview(pos.x.to_i32(), pos.y.to_i32(), PREVIEW_CARD_W.to_i32(), PREVIEW_CARD_H.to_i32(), PREVIEW_RADIUS) == 1i32 {
-        s.preview_pos_x = pos.x
-        s.preview_pos_y = pos.y
-        s.preview_placed = true
+        s.preview.pos_x = pos.x
+        s.preview.pos_y = pos.y
+        s.preview.placed = true
     } else {
-        s.preview_placed = false
+        s.preview.placed = false
     }
 }
 
 fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.WindowHost, X11Dock } {
     if !s.placed { return }
-    s.preview_due = false
-    if !r.is_open(.Preview) { s.preview_img = ui.ImageId.none() }
-    if !s.hover_on && !s.preview_visible && s.preview_candidate < 0i64 { return }
+    s.preview.due = false
+    if !r.is_open(.Preview) { s.preview.img = ui.ImageId.none() }
+    if !s.hover_on && !s.preview.visible && s.preview.candidate < 0i64 { return }
     let now = ui.WindowHost.now_ns()
-    let suppressed = s.settings_open || s.menu_app >= 0i64 || s.dock_hidden
+    let suppressed = s.settings_open || s.menu_app >= 0i64 || s.dock_hidden || s.press_idx >= 0i64
+    if s.settings_open || s.menu_app >= 0i64 {
+        s.hover_on = false
+        s.hover_idx = -1i64
+    }
     let hover_eligible = if s.hover_idx >= 0i64 && s.hover_idx.to_u64() < s.apps.len() {
         let hi = s.hover_idx.to_u64()
         preview_eligible(s.apps[hi].proc_running, s.apps[hi].windows.len())
@@ -1271,41 +1379,41 @@ fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.Windo
     } else {
         -1i64
     }
-    if want_idx != s.preview_candidate {
-        s.preview_candidate = want_idx
-        s.preview_since_ns = if want_idx >= 0i64 { now } else { 0u64 }
-        if s.preview_visible {
+    if want_idx != s.preview.candidate {
+        s.preview.candidate = want_idx
+        s.preview.since_ns = if want_idx >= 0i64 { now } else { 0u64 }
+        if s.preview.visible {
             hide_preview(mut s)
             r.invalidate(.Preview)
         }
     }
     if want_idx < 0i64 {
-        if s.preview_visible {
+        if s.preview.visible {
             hide_preview(mut s)
             r.invalidate(.Preview)
         }
-        s.preview_img = ui.ImageId.none()
+        s.preview.img = ui.ImageId.none()
         return
     }
-    if !s.preview_visible {
-        if preview_dwell_ready(now, s.preview_since_ns) && r.is_open(.Preview) {
-            s.preview_visible = true
-            s.preview_app = want_idx
-            s.preview_next_ns = now + preview_refresh_ms() * 1_000_000u64
-            s.preview_placed = false
+    if !s.preview.visible {
+        if preview_dwell_ready(now, s.preview.since_ns) && r.is_open(.Preview) {
+            s.preview.visible = true
+            s.preview.app = want_idx
+            s.preview.next_ns = now + preview_refresh_ms() * 1_000_000u64
+            s.preview.placed = false
             refresh_preview(mut r, mut s)
             place_preview_now(mut s)
             r.invalidate(.Preview)
         }
         return
     }
-    if s.preview_app != want_idx {
+    if s.preview.app != want_idx {
         hide_preview(mut s)
         r.invalidate(.Preview)
         return
     }
-    if now >= s.preview_next_ns {
-        s.preview_next_ns = now + preview_refresh_ms() * 1_000_000u64
+    if now >= s.preview.next_ns {
+        s.preview.next_ns = now + preview_refresh_ms() * 1_000_000u64
         refresh_preview(mut r, mut s)
         r.invalidate(.Preview)
     }
@@ -1447,19 +1555,19 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
         let platform = X11Dock.bd_platform()
         if platform == 1i32 {
             if !env_nonempty("DISPLAY") {
-                std.sys.Stdio.eprintln("BloodDock: no X11 or XWayland DISPLAY found. Use an X11 desktop session (GNOME, MATE, XFCE, KDE, Cinnamon, ...) or enable XWayland.")
+                report_fatal("BloodDock: no X11 or XWayland DISPLAY found. Use an X11 desktop session (GNOME, MATE, XFCE, KDE, Cinnamon, ...) or enable XWayland.")
                 return 2u8
             }
             let _ = X11Dock.bd_force_x11()
         }
         let wayland = platform == 1i32 && (((std.sys.Env.var("XDG_SESSION_TYPE") ?? "") == "wayland") || env_nonempty("WAYLAND_DISPLAY"))
         if X11Dock.bd_find_window() != 0u64 {
-            std.sys.Stdio.eprintln("BloodDock is already running.")
+            report_info("BloodDock is already running.")
             return 0u8
         }
         let (apps, config_file) = load_dock_apps()
         if apps.len() == 0u64 {
-            std.sys.Stdio.eprintln("BloodDock: no launchable applications found. Check ~/.config/blooddock/apps.conf.")
+            report_fatal("BloodDock: no launchable applications found. Check ~/.config/blooddock/apps.conf.")
             return 2u8
         }
         let sfile = settings_file()
@@ -1495,6 +1603,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             hover_pos: 0.0
             hover_on: false
             hover_idx: -1i64
+            press_idx: -1i64
+            press_pos: 0.0
+            drag_active: false
+            drag_target: -1i64
             trig_x: 0.0
             trig_y: 0.0
             trig_w: 0.0
@@ -1539,21 +1651,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             update_deb_url: ""
             update_rpm_url: ""
             update_sums_url: ""
+            update_win_url: ""
             update_status: "Not checked yet"
-            preview_visible: false
-            preview_due: false
-            preview_app: -1i64
-            preview_candidate: -1i64
-            preview_since_ns: 0u64
-            preview_next_ns: 0u64
-            preview_target: 0u64
-            preview_title: ""
-            preview_placeholder: ""
-            preview_has_frame: false
-            preview_img: ui.ImageId.none()
-            preview_placed: false
-            preview_pos_x: 0.0
-            preview_pos_y: 0.0
+            preview: PreviewState.new()
         }
         provide { ui.WindowHost } {
             let r = ui.app.Runner.open<Win, Msg>()
@@ -1698,7 +1798,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                         if update_changed && r.is_open(.Settings) { r.invalidate(.Settings) }
                         if s.update_pending_restart {
                             s.update_pending_restart = false
-                            restart_dock()
+                            if X11Dock.bd_platform() != 2i32 { restart_dock() }
                             r.request_quit()
                         }
                         raise_window(win_id)

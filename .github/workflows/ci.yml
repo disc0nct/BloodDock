@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build, package, and Xvfb test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld libx11-dev libxext-dev libxcb1-dev libxcb-randr0-dev \
+            libwayland-dev libxkbcommon-dev libharfbuzz-dev libfontconfig1-dev \
+            libfreetype-dev libdbus-1-dev libglib2.0-dev librsvg2-bin \
+            mesa-vulkan-drivers xvfb xfwm4 xterm x11-apps rpm patchelf
+
+      - name: Install wgpu-native v29 (headers + shared library)
+        run: |
+          curl -fsSL -o /tmp/wgpu.zip \
+            https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
+          unzip -q /tmp/wgpu.zip -d /tmp/wgpu
+          sudo cp -r /tmp/wgpu/include /usr/local/
+          sudo cp -r /tmp/wgpu/lib /usr/local/
+          sudo ldconfig
+
+      - name: Install Blood 0.0.22 Linux toolchain
+        run: |
+          mkdir -p "$HOME/.blood"
+          base=https://github.com/anomalyco/blood/releases/download/v0.0.22
+          curl -fsSL "$base/blood-0.0.22-linux-x86_64.tar.gz" -o /tmp/blood.tgz
+          curl -fsSL "$base/SHA256SUMS.txt" -o /tmp/blood-sums.txt
+          (cd /tmp && grep '  blood-0.0.22-linux-x86_64.tar.gz$' blood-sums.txt | sha256sum -c -)
+          tar -xzf /tmp/blood.tgz -C "$HOME/.blood"
+          echo "$HOME/.blood" >> "$GITHUB_PATH"
+          "$HOME/.blood/blood" --version
+
+      - name: Fetch locked Blood packages
+        run: blood pkg fetch
+
+      - name: Check Blood sources
+        run: blood check blooddock.main
+
+      - name: Run model tests
+        run: blood test dock_model_tests.blood
+
+      - name: Run Blood lint
+        run: blood lint
+
+      - name: Build Linux release binary
+        run: blood build blooddock.main -o BloodDock --release
+
+      - name: Build Linux packages
+        env:
+          WGPU_LIB: /usr/local/lib/libwgpu_native.so
+        run: ./packaging/build-packages.sh
+
+      - name: Run Linux live smoke test (Xvfb + xfwm4 + lavapipe)
+        env:
+          LD_LIBRARY_PATH: /usr/local/lib
+        run: bash tests/linux_smoke.sh ./BloodDock
+
+      - name: Upload Linux packages and smoke logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blooddock-linux-ci
+          path: |
+            dist/blooddock_*.deb
+            dist/blooddock-*.rpm
+            dist/SHA256SUMS
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood 0.0.22 Windows toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $base = "https://github.com/anomalyco/blood/releases/download/v0.0.22"
+          $zip = Join-Path $env:RUNNER_TEMP "blood.zip"
+          Invoke-WebRequest -UseBasicParsing "$base/blood-0.0.22-windows-x86_64.zip" -OutFile $zip
+          $dir = Join-Path $env:RUNNER_TEMP "blood"
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $exe = Get-ChildItem -Path $dir -Recurse -Filter blood.exe -File | Select-Object -First 1
+          if (-not $exe) { throw "blood.exe not found in archive" }
+          $bloodDir = $exe.Directory.FullName
+          Write-Host "blood=$($exe.FullName)"
+          Get-ChildItem -Path $bloodDir | ForEach-Object { Write-Host $_.Name }
+          $bloodDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $llvm = "C:\Program Files\LLVM\bin"
+          if (Test-Path $llvm) { $llvm | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+          & $exe.FullName --version
+
+      - name: Check and test Blood sources
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          blood pkg fetch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          blood check blooddock.main
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          blood test dock_model_tests.blood
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          blood lint
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Windows portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          pwsh -NoProfile -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = ".windows-build\BloodDock.exe"
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe))
+          $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+          $subsystem = [BitConverter]::ToUInt16($bytes, $pe + 24 + 68)
+          if ($subsystem -ne 2) { throw "expected Windows GUI subsystem (2), got $subsystem" }
+          Write-Host "Windows GUI subsystem verified: $subsystem"
+
+      - name: Upload Windows ZIP
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blooddock-windows-ci
+          path: dist/BloodDock-*-windows-x64.zip

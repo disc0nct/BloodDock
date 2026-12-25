@@ -43,7 +43,7 @@ BloodDock
 
 ### Windows 11
 
-Native Windows 11 builds use Blood's Windows toolchain and a portable ZIP. See [Windows 11](windows.md) for prerequisites, build commands, install script, and preview limitations.
+Native Windows 11 builds use Blood's Windows toolchain and a portable ZIP. See [Windows 11](windows.md) for prerequisites, build commands, the installer/uninstaller, and platform limitations.
 
 ### Uninstall
 
@@ -52,7 +52,7 @@ sudo apt remove blooddock      # Debian / Ubuntu / Mint
 sudo dnf remove blooddock      # Fedora / RHEL / openSUSE
 ```
 
-User configuration in `~/.config/blooddock` is left untouched.
+User configuration in `~/.config/blooddock` is left untouched. On Windows, run `powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Uninstall` from an extracted release or remove **BloodDock** from Settings → Apps; `%APPDATA%\blooddock` is left untouched.
 
 ## Run from source
 
@@ -62,6 +62,7 @@ User configuration in `~/.config/blooddock` is left untouched.
 - The Blood toolchain available as `blood`
 - Native dependencies for the vendored UI host and `libwgpu_native.so`
 - `clang` (used by the checked-in `dev-env.sh` for C compilation)
+- Optional: `rsvg-convert` (for example `librsvg2-bin`) to rasterize SVG-only icon themes; PNG icon lookup works without it
 
 The checked-in `dev-env.sh` currently points `DEPS` at `/home/silini/.local/blood-dock-deps`, sets `BLOOD_CC` to the bundled clang, and extends `LD_LIBRARY_PATH` for the native/UI libraries. If your dependencies live elsewhere, adjust `DEPS` in that script before sourcing it.
 
@@ -104,7 +105,7 @@ $XDG_CONFIG_HOME/autostart/blooddock.desktop
 3. the current executable path
 4. `BloodDock` from `PATH`
 
-Disabling the switch rewrites the entry with `Hidden=true` and `X-GNOME-Autostart-enabled=false`.
+Disabling the switch rewrites the entry with `Hidden=true` and `X-GNOME-Autostart-enabled=false`. On Windows, the same switch creates or removes `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BloodDock.lnk` (a `.lnk` shortcut to the running executable) and removes any legacy `BloodDock.cmd`.
 
 ## Build distribution packages
 
@@ -120,4 +121,4 @@ Artifacts are written to `dist/`:
 - `blooddock-<version>-<release>.x86_64.rpm`
 - `SHA256SUMS`
 
-`VERSION` and `RELEASE` environment variables override the defaults (`1.2.1` and `1`). `BLOODDOCK_BIN` overrides the release binary path and `WGPU_LIB` overrides the bundled `libwgpu_native.so`.
+`VERSION` and `RELEASE` environment variables override the defaults (`1.3.0` and `1`). `BLOODDOCK_BIN` overrides the release binary path and `WGPU_LIB` overrides the bundled `libwgpu_native.so`.

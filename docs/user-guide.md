@@ -20,6 +20,7 @@ A hairline separator appears between pinned applications and running-only applic
 | Middle click | Launch a new window or instance |
 | Right click | Open the action strip for that app |
 | Hover | Continuous bell-curve magnification with springy neighbour spacing; rest 350 ms for a live window preview card |
+| Drag a pinned icon | Reorder pinned applications along the dock; the new order is saved to `apps.conf` (also available as Up/Down in Preferences) |
 
 ### Hover window previews
 
@@ -31,7 +32,7 @@ Rest the pointer on a running or open dock icon for about 350 ms and a rounded p
 
 Previews appear only for running or open apps; closed pinned apps show no card. A running app with no open window shows **Running in background** / **No open window**. A minimized or hidden window shows **Window minimized or hidden** instead of a stale thumbnail.
 
-The card is a non-activating, click-through floating panel: it never takes keyboard focus or intercepts clicks. It disappears as soon as the pointer leaves the icon, and is suppressed while the action strip, Preferences, or auto-hide is active. Moving to another icon resets the 350 ms delay.
+The card is a non-activating, click-through floating panel: it never takes keyboard focus or intercepts clicks. It disappears as soon as the pointer leaves the icon, and is suppressed while the action strip, Preferences, or auto-hide is active. Opening or closing Preferences clears stale hover state so a card cannot reappear while the pointer is elsewhere. Moving to another icon resets the 350 ms delay. When an app has several windows, the active window is shown, falling back to the first open window; a multi-window picker is not implemented yet.
 
 On Linux the thumbnail is captured from the X11 window drawable; on Windows it uses a best-effort Win32 window capture. Composited desktops and normal app windows give the smoothest results. See [Troubleshooting](troubleshooting.md#hover-window-preview) if a thumbnail is blank.
 
@@ -82,12 +83,12 @@ Auto-hide and intelligent auto-hide are mutually exclusive. Enabling one disable
   - **Hide delay** — 0 to 1200 ms; time the pointer must stay away before the dock hides
   - **Edge trigger** — 1 to 12 px; how close the pointer must get to the screen edge to reveal a hidden dock
 - **Workspace & startup**
-  - **Show only the current workspace's running apps** — filter running-only apps and indicators to the active EWMH desktop; sticky windows and pinned apps remain
-  - **Start BloodDock at login** — create or disable an XDG autostart entry
+  - **Show only the current workspace's running apps** — filters running-only apps and indicators to the active EWMH desktop on Linux or current virtual desktop (`IVirtualDesktopManager`) on Windows; sticky windows and pinned apps remain
+  - **Start BloodDock at login** — create or remove an XDG autostart entry on Linux or a Startup `BloodDock.lnk` shortcut on Windows (removes legacy `BloodDock.cmd`)
 - **Updates**
   - **Current version** — displays the running BloodDock version
   - **Check for updates** — asks GitHub Releases for the latest release in the background
-  - **Install update** — appears when a newer release is available; downloads the matching `.deb` or `.rpm` and `SHA256SUMS`, verifies the checksum, installs via `pkexec`, and restarts BloodDock
+  - **Install update** — appears when a newer release is available; on Linux it downloads the matching `.deb` or `.rpm` and `SHA256SUMS`, verifies the checksum, installs via `pkexec`, and restarts BloodDock; on Windows it downloads the portable ZIP and `SHA256SUMS`, verifies the checksum, replaces the install after BloodDock exits, and relaunches it
   - **Check for updates on startup** — automatically checks once when BloodDock starts (default on)
 
 ### Placements
@@ -101,9 +102,10 @@ Left and Right docks stack icons vertically; Bottom and Top docks lay icons hori
 ### Pinned Applications
 
 - Review pinned apps and remove any except the last remaining pinned app
-- Add any discovered launchable desktop application
+- Reorder pinned apps with the **Up** and **Down** buttons (or drag a pinned icon on the dock)
+- Add any discovered launchable application (Start Menu shortcuts and packaged UWP/Microsoft Store apps on Windows)
 
-The last pinned app is always kept so the dock remains recoverable.
+The last pinned app is always kept so the dock remains recoverable. Pinned order is saved to `apps.conf`.
 
 ### Reset to defaults
 
@@ -138,25 +140,27 @@ While Preferences is open, auto-hide is paused so the dock stays visible as a li
 
 When **Show only the current workspace's running apps** is enabled:
 
-- running-only applications and running indicators come from windows on the current EWMH desktop
-- sticky windows (shown on all desktops) still count as running
-- pinned applications always remain visible
-- the `/proc` fallback used on Wayland/XWayland is skipped so windows from other desktops cannot leak in through process names
+- On Linux, running-only applications and running indicators come from windows on the current EWMH desktop; sticky windows (shown on all desktops) still count as running, and the `/proc` fallback used on Wayland/XWayland is skipped so windows from other desktops cannot leak in through process names.
+- On Windows, running apps and overlap checks are filtered through `IVirtualDesktopManager` to the current virtual desktop.
+- Pinned applications always remain visible.
 
 ## Start at login
 
-The **Start BloodDock at login** switch writes an XDG desktop entry to `$XDG_CONFIG_HOME/autostart/blooddock.desktop`. See [Installation](installation.md#enable-start-at-login) for the exact launcher priority and file location.
+The **Start BloodDock at login** switch writes an XDG desktop entry to `$XDG_CONFIG_HOME/autostart/blooddock.desktop` on Linux. See [Installation](installation.md#enable-start-at-login) for the exact launcher priority and file location. On Windows it creates `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BloodDock.lnk` through `IShellLinkW` and removes any legacy `BloodDock.cmd`; turning the switch off removes the `.lnk`.
 
 ## Updater
 
-The **Updates** card in Preferences → Behavior checks the latest GitHub release in the background using `curl` (falling back to `wget`). The status line reports checking, up to date, update available, download/install progress, or errors.
+The **Updates** card in Preferences → Behavior checks the latest GitHub release in the background. The status line reports checking, up to date, update available, download/install progress, or errors. Linux uses `curl` (falling back to `wget`) and verifies/installs through `pkexec`; Windows writes hidden PowerShell helpers under `%APPDATA%\blooddock` and downloads through PowerShell.
 
-When an update is available, **Install update** selects the `.deb` asset on Debian-family systems or the `.rpm` asset on RPM-family systems, downloads it and `SHA256SUMS` into the BloodDock config directory, verifies the package checksum, and installs it through `pkexec` (`apt-get`/`dpkg` or `dnf`/`yum`/`zypper`). After a successful install BloodDock schedules a relaunch through its launcher and exits. Installation needs an administrator/polkit authentication dialog; failures are reported in the card and logged to `update-install.log` in the config directory.
+When an update is available, **Install update** selects the matching asset:
+
+- **Linux:** `.deb` on Debian-family systems or `.rpm` on RPM-family systems, plus `SHA256SUMS`; verifies the package checksum and installs through `pkexec` (`apt-get`/`dpkg` or `dnf`/`yum`/`zypper`). After success BloodDock schedules a relaunch through its launcher and exits. Installation needs an administrator/polkit authentication dialog; failures are reported in the card and logged to `update-install.log` in the config directory.
+- **Windows:** portable `BloodDock-<version>-windows-x64.zip` plus `SHA256SUMS`; verifies SHA-256, extracts the new ZIP, waits for the running dock to exit, replaces the install folder contents, and relaunches `BloodDock.exe`. Failures are reported in `update-install.error`/`update-install.log` under `%APPDATA%\blooddock`. Startup errors and "already running" notices are appended to `%APPDATA%\blooddock\blooddock.log`.
 
 ## Configuration files
 
-Preferences are stored in `~/.config/blooddock/settings.conf`; pinned apps are stored in `~/.config/blooddock/apps.conf`. Editing them manually requires restarting BloodDock. See the [Configuration reference](configuration.md) for every key and valid range.
+Preferences are stored in `~/.config/blooddock/settings.conf` on Linux or `%APPDATA%\blooddock\settings.conf` on Windows; pinned apps are stored in `apps.conf` beside it. Editing them manually requires restarting BloodDock. See the [Configuration reference](configuration.md) for every key and valid range.
 
 ## Wayland sessions
 
-BloodDock is an X11 dock. In Wayland sessions it runs through XWayland with the same features available on X11. Some compositor-specific window rules vary by desktop environment.
+BloodDock is an X11 dock. In Wayland sessions it runs through XWayland with the same features available on X11. Some compositor-specific window rules vary by desktop environment. A native Wayland layer-shell backend is not implemented yet; an XWayland display is required.

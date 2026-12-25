@@ -321,8 +321,8 @@ test "windows app line parsing and default pins" {
     let picks = windows_default_pins(stems)
     assert picks == ["msedge", "explorer", "wt", "notepad"]
     let small: Vec<str> = []
-    small.push("a".clone())
-    small.push("b".clone())
+    small.push("a")
+    small.push("b")
     let empty = windows_default_pins(small)
     assert empty == ["a", "b"]
 }
@@ -341,16 +341,30 @@ test "updater version, release metadata, checksum and settings helpers" {
     assert !version_newer("1.0.0", "1.1.0")
     assert !version_newer("bad", "1.0.0")
     assert !version_newer("1.0.0", "")
-    let sample = "{\"tag_name\":\"v1.1.0\",\"assets\":[{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"https://example.test/v1.1.0/SHA256SUMS\"},{\"name\":\"blooddock_1.1.0_amd64.deb\",\"browser_download_url\":\"https://example.test/v1.1.0/blooddock_1.1.0_amd64.deb\"},{\"name\":\"blooddock-1.1.0-1.x86_64.rpm\",\"browser_download_url\":\"https://example.test/v1.1.0/blooddock-1.1.0-1.x86_64.rpm\"}]}"
+    let sample = "{\"tag_name\":\"v1.1.0\",\"assets\":[{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"https://example.test/v1.1.0/SHA256SUMS\"},{\"name\":\"blooddock_1.1.0_amd64.deb\",\"browser_download_url\":\"https://example.test/v1.1.0/blooddock_1.1.0_amd64.deb\"},{\"name\":\"blooddock-1.1.0-1.x86_64.rpm\",\"browser_download_url\":\"https://example.test/v1.1.0/blooddock-1.1.0-1.x86_64.rpm\"},{\"name\":\"BloodDock-1.1.0-windows-x64.zip\",\"browser_download_url\":\"https://example.test/v1.1.0/BloodDock-1.1.0-windows-x64.zip\"}]}"
     if parse_release_info(sample) is .Some(rel) {
         assert rel.version == "1.1.0" && rel.tag == "v1.1.0"
         assert rel.deb_url == "https://example.test/v1.1.0/blooddock_1.1.0_amd64.deb"
         assert rel.rpm_url == "https://example.test/v1.1.0/blooddock-1.1.0-1.x86_64.rpm"
         assert rel.sums_url == "https://example.test/v1.1.0/SHA256SUMS"
+        assert rel.win_url == "https://example.test/v1.1.0/BloodDock-1.1.0-windows-x64.zip"
+        assert update_asset_url(true, "deb", rel) == rel.win_url
+        assert update_asset_url(false, "deb", rel) == rel.deb_url
+        assert update_asset_url(false, "rpm", rel) == rel.rpm_url
+    } else {
+        assert false
+    }
+    let win_only = "{\"tag_name\":\"v1.4.0\",\"assets\":[{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"https://example.test/v1.4.0/SHA256SUMS\"},{\"name\":\"BloodDock-1.4.0-windows-x64.zip\",\"browser_download_url\":\"https://example.test/v1.4.0/BloodDock-1.4.0-windows-x64.zip\"}]}"
+    if parse_release_info(win_only) is .Some(rel) {
+        assert rel.version == "1.4.0" && rel.win_url.ends_with("BloodDock-1.4.0-windows-x64.zip")
+        assert rel.deb_url == "" && rel.rpm_url == ""
+        assert update_asset_url(true, "zip", rel) == rel.win_url
+        assert update_asset_url(false, "deb", rel) == ""
     } else {
         assert false
     }
     assert parse_release_info("{\"tag_name\":\"v1.1.0\",\"assets\":[]}").is_none()
+    assert parse_release_info("{\"tag_name\":\"v1.1.0\",\"assets\":[{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"https://example.test/v1.1.0/SHA256SUMS\"}]}").is_none()
     assert parse_release_info("{}").is_none()
     let hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     let sums = "${hash}  blooddock_1.1.0_amd64.deb\nfedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210  blooddock-1.1.0-1.x86_64.rpm\n"
@@ -429,4 +443,31 @@ test "hover window preview dwell, window choice and card placement" {
     assert left_dock.x == 134.0 && left_dock.y == 200.0
     let right_dock = preview_card_pos(1240.0, 200.0, 116.0, 400.0, 0.0, 0.0, 1366.0, 768.0, 3u8, 1300.0, 10.0, 320.0, 240.0)
     assert right_dock.x == 910.0 && right_dock.y == 8.0
+}
+
+test "preview state hides all presentation fields" {
+    let p = PreviewState.new()
+    assert !p.visible && p.app == -1i64 && p.candidate == -1i64
+    p.visible = true
+    p.app = 2i64
+    p.target = 0x55u64
+    p.has_frame = true
+    p.title = "Title"
+    p.placeholder = "None"
+    p.placed = true
+    p.pos_x = 10.0
+    p.pos_y = 20.0
+    p.next_ns = 123u64
+    p.hide()
+    assert !p.visible && p.app == -1i64 && p.target == 0u64 && !p.has_frame
+    assert p.title == "" && p.placeholder == "" && !p.placed && p.pos_x == 0.0 && p.pos_y == 0.0 && p.next_ns == 0u64
+}
+
+test "drag reorder target clamps to pinned icons" {
+    assert drag_reorder_target(0u64, 50.0, 50.0, 60.0, 4u64) == 0u64
+    assert drag_reorder_target(0u64, 50.0, 112.0, 60.0, 4u64) == 1u64
+    assert drag_reorder_target(1u64, 50.0, -80.0, 60.0, 4u64) == 0u64
+    assert drag_reorder_target(2u64, 50.0, 400.0, 60.0, 4u64) == 3u64
+    assert drag_reorder_target(3u64, 50.0, 50.0, 0.0, 4u64) == 3u64
+    assert drag_reorder_target(0u64, 50.0, 80.0, 60.0, 0u64) == 0u64
 }

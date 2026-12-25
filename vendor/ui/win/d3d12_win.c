@@ -485,10 +485,13 @@ struct UiGpu {
     uint64_t                    atlas_fence;
     uint32_t                    ring_ix;
 
-    // Persistent triple-buffered UPLOAD ring + atlas upload buffer.
+    // Persistent triple-buffered UPLOAD ring + atlas/image upload buffers.
     ID3D12Resource             *ring_buf;
     uint8_t                    *ring_ptr;
     D3D12_GPU_VIRTUAL_ADDRESS   ring_gpu;
+    ID3D12Resource             *image_stage;
+    uint8_t                    *image_stage_ptr;
+    uint64_t                    image_stage_cap;
     uint64_t                    ring_slot_bytes;
     uint64_t                    off_uni;
     uint64_t                    off_quads;
@@ -775,46 +778,38 @@ static bool configure_targets(UiGpu *g) {
     return true;
 }
 
-static bool upload_rgba_to_tex(
-    UiGpu *g, const uint8_t *pixels, uint32_t w, uint32_t h, uint32_t src_row_bytes,
-    DXGI_FORMAT tex_fmt, ID3D12Resource **out_tex
-) {
-    *out_tex = NULL;
-    if (!g || !g->shared || !g->shared->device || !pixels || w == 0u || h == 0u || w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM) {
-        return false;
+static bool ensure_image_stage(UiGpu *g, uint32_t aligned_pitch, uint32_t h) {
+    uint64_t need = (uint64_t)aligned_pitch * (uint64_t)h;
+    if (g->image_stage && g->image_stage_ptr && g->image_stage_cap >= need) return true;
+    if (g->image_stage && g->image_stage_ptr) {
+        ID3D12Resource_Unmap(g->image_stage, 0u, NULL);
+        g->image_stage_ptr = NULL;
     }
-    ID3D12Device *dev = g->shared->device;
-    ID3D12Resource *tex = create_tex2d(dev, w, h, tex_fmt, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, NULL);
-    if (!tex) return false;
-
-    uint32_t aligned_pitch = (uint32_t)align_up((uint64_t)w * 4uLL, (uint64_t)D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
-    uint64_t stage_bytes = (uint64_t)aligned_pitch * (uint64_t)h;
-    ID3D12Resource *stage = create_buffer(dev, D3D12_HEAP_TYPE_UPLOAD, stage_bytes, D3D12_RESOURCE_STATE_GENERIC_READ);
-    if (!stage) {
-        COM_RELEASE(tex);
-        return false;
-    }
-
+    COM_RELEASE(g->image_stage);
+    g->image_stage_cap = 0;
+    ID3D12Resource *stage = create_buffer(g->shared->device, D3D12_HEAP_TYPE_UPLOAD, need, D3D12_RESOURCE_STATE_GENERIC_READ);
+    if (!stage) return false;
     uint8_t *mapped = NULL;
     D3D12_RANGE zero_r = { 0u, 0u };
     if (FAILED(ID3D12Resource_Map(stage, 0u, &zero_r, (void **)&mapped)) || !mapped) {
         COM_RELEASE(stage);
-        COM_RELEASE(tex);
         return false;
     }
-    uint32_t tight = w * 4u;
-    for (uint32_t y = 0u; y < h; y++) {
-        memcpy(mapped + (size_t)y * aligned_pitch, pixels + (size_t)y * src_row_bytes, tight);
-    }
-    ID3D12Resource_Unmap(stage, 0u, NULL);
+    g->image_stage = stage;
+    g->image_stage_ptr = mapped;
+    g->image_stage_cap = need;
+    return true;
+}
 
-    // Wait for GPU idle and execute a quick copy+transition using ring slot 0 allocator.
+static bool copy_stage_to_tex(UiGpu *g, ID3D12Resource *tex, uint32_t w, uint32_t h,
+                               DXGI_FORMAT tex_fmt, uint32_t aligned_pitch, bool from_shader) {
     wait_gpu_idle(g);
     ID3D12CommandAllocator *alloc = g->allocs[0];
     if (FAILED(ID3D12CommandAllocator_Reset(alloc)) || FAILED(ID3D12GraphicsCommandList_Reset(g->cmd, alloc, NULL))) {
-        COM_RELEASE(stage);
-        COM_RELEASE(tex);
         return false;
+    }
+    if (from_shader) {
+        barrier_transition(g->cmd, tex, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
     }
     D3D12_TEXTURE_COPY_LOCATION dst_loc = {
         .pResource = tex,
@@ -822,7 +817,7 @@ static bool upload_rgba_to_tex(
         .SubresourceIndex = 0u,
     };
     D3D12_TEXTURE_COPY_LOCATION src_loc = {
-        .pResource = stage,
+        .pResource = g->image_stage,
         .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
         .PlacedFootprint = {
             .Offset = 0uLL,
@@ -837,17 +832,55 @@ static bool upload_rgba_to_tex(
     };
     ID3D12GraphicsCommandList_CopyTextureRegion(g->cmd, &dst_loc, 0u, 0u, 0u, &src_loc, NULL);
     barrier_transition(g->cmd, tex, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    if (FAILED(ID3D12GraphicsCommandList_Close(g->cmd))) {
-        COM_RELEASE(stage);
-        COM_RELEASE(tex);
-        return false;
-    }
+    if (FAILED(ID3D12GraphicsCommandList_Close(g->cmd))) return false;
     ID3D12CommandList *lists[1] = { (ID3D12CommandList *)g->cmd };
     ID3D12CommandQueue_ExecuteCommandLists(g->shared->queue, 1u, lists);
     wait_gpu_idle(g);
-    COM_RELEASE(stage);
+    return true;
+}
+
+static bool upload_rgba_to_tex(
+    UiGpu *g, const uint8_t *pixels, uint32_t w, uint32_t h, uint32_t src_row_bytes,
+    DXGI_FORMAT tex_fmt, ID3D12Resource **out_tex
+) {
+    *out_tex = NULL;
+    if (!g || !g->shared || !g->shared->device || !pixels || w == 0u || h == 0u || w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM) {
+        return false;
+    }
+    ID3D12Device *dev = g->shared->device;
+    ID3D12Resource *tex = create_tex2d(dev, w, h, tex_fmt, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, NULL);
+    if (!tex) return false;
+    uint32_t aligned_pitch = (uint32_t)align_up((uint64_t)w * 4uLL, (uint64_t)D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+    if (!ensure_image_stage(g, aligned_pitch, h)) {
+        COM_RELEASE(tex);
+        return false;
+    }
+    uint32_t tight = w * 4u;
+    for (uint32_t y = 0u; y < h; y++) {
+        memcpy(g->image_stage_ptr + (size_t)y * aligned_pitch, pixels + (size_t)y * src_row_bytes, tight);
+    }
+    if (!copy_stage_to_tex(g, tex, w, h, tex_fmt, aligned_pitch, false)) {
+        COM_RELEASE(tex);
+        return false;
+    }
     *out_tex = tex;
     return true;
+}
+
+static bool upload_rgba_into_tex(
+    UiGpu *g, ID3D12Resource *tex, const uint8_t *pixels, uint32_t w, uint32_t h, uint32_t src_row_bytes,
+    DXGI_FORMAT tex_fmt
+) {
+    if (!g || !g->shared || !g->shared->device || !tex || !pixels || w == 0u || h == 0u || w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM) {
+        return false;
+    }
+    uint32_t aligned_pitch = (uint32_t)align_up((uint64_t)w * 4uLL, (uint64_t)D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+    if (!ensure_image_stage(g, aligned_pitch, h)) return false;
+    uint32_t tight = w * 4u;
+    for (uint32_t y = 0u; y < h; y++) {
+        memcpy(g->image_stage_ptr + (size_t)y * aligned_pitch, pixels + (size_t)y * src_row_bytes, tight);
+    }
+    return copy_stage_to_tex(g, tex, w, h, tex_fmt, aligned_pitch, true);
 }
 
 static void release_gpu_objects(UiGpu *g, bool skip_wait) {
@@ -874,6 +907,12 @@ static void release_gpu_objects(UiGpu *g, bool skip_wait) {
         g->ring_ptr = NULL;
     }
     COM_RELEASE(g->ring_buf);
+    if (g->image_stage && g->image_stage_ptr) {
+        ID3D12Resource_Unmap(g->image_stage, 0u, NULL);
+        g->image_stage_ptr = NULL;
+    }
+    COM_RELEASE(g->image_stage);
+    g->image_stage_cap = 0;
     COM_RELEASE(g->cmd);
     for (uint32_t i = 0u; i < RING_COUNT; i++) COM_RELEASE(g->allocs[i]);
     COM_RELEASE(g->fence);
@@ -1691,11 +1730,16 @@ uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint
         return 0u;
     }
 
+    TexSlot *ts = &g->images[slot - 1u];
+    if (ts->tex && ts->w == w && ts->h == h) {
+        if (!upload_rgba_into_tex(g, ts->tex, rgba, w, h, w * 4u, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)) return 0u;
+        return slot;
+    }
     ID3D12Resource *tex = NULL;
     if (!upload_rgba_to_tex(g, rgba, w, h, w * 4u, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, &tex)) return 0u;
     // upload_rgba_to_tex already synchronized the queue before returning.
-    COM_RELEASE(g->images[slot - 1u].tex);
-    g->images[slot - 1u] = (TexSlot){ .tex = tex, .w = w, .h = h, .premul = false };
+    COM_RELEASE(ts->tex);
+    *ts = (TexSlot){ .tex = tex, .w = w, .h = h, .premul = false };
     write_tex_srv(g->shared->device, tex, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, srv_cpu(g, SRV_SLOT_IMAGES + (slot - 1u)));
     return slot;
 }

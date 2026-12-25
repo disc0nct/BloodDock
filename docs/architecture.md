@@ -6,14 +6,17 @@ BloodDock is a single Blood application compiled to a native Linux executable wi
 
 | Path | Responsibility |
 |---|---|
-| `main.blood` | Window definitions, messages, state, dock/menu/Preferences/hover-preview UI, placement, auto-fit, auto-hide, animation ticks, updater UI, app actions |
-| `dock_model.blood` | Pure desktop-entry parsing, application IDs, default pins, class matching, zoom curves, shell quoting, version/updater JSON and checksum parsing, hover-preview dwell/window-choice/card-position helpers |
+| `main.blood` | Window definitions, messages, state, dock/menu/Preferences/hover-preview UI, drag-reorder wiring, placement, auto-fit, auto-hide, animation ticks, updater UI, app actions |
+| `dock_model.blood` | Pure desktop-entry parsing, application IDs, default pins, class matching, zoom curves, shell quoting, version/updater JSON and checksum parsing, update asset selection, hover-preview dwell/window-choice/card-position helpers, drag-reorder target clamping |
+| `dock_preview.blood` | `PreviewState` presentation state and reset helper for the floating hover-preview card |
 | `dock_settings.blood` | `Settings` struct, clamping, parse/format, theme colors, dock geometry and split sizing, animation curves, hide-delay tick conversion |
-| `dock_runtime.blood` | Config file I/O, desktop/icon discovery and decoding, EWMH bridge FFI, running-window sync, launcher actions, autostart helpers |
-| `dock_model_tests.blood` | Pure unit tests for the model, settings, curves, geometry, and helper text |
-| `native/dock_x11.c` | Native Linux X11/EWMH helper linked into the Blood binary |
-| `native/dock_win.c` | Native Windows Win32 helper (dock window, snapshots, Start Menu apps/icons, launch) |
-| `package.blood`, `workspace.blood`, `package.lock` | Blood package/workspace metadata and FFI link configuration |
+| `dock_runtime.blood` | Config file I/O, Linux desktop/icon discovery (including optional SVG fallback), Windows Start Menu/UWP discovery, EWMH/Win32 bridge FFI, running-window sync, launcher actions, autostart and update helpers |
+| `dock_model_tests.blood` | Pure unit tests for the model, settings, curves, geometry, preview state, drag targets, and helper text |
+| `native/dock_x11.c` | Native Linux X11/EWMH helper linked into the Blood binary, with safe stubs for Windows-only hooks |
+| `native/dock_win.c` | Native Windows Win32 helper (dock window, snapshots, Start Menu/UWP apps and icons, virtual-desktop filtering, launch, Startup `.lnk`, premultiplied updater workers, preview capture) |
+| `package.blood`, `workspace.blood`, `package.lock`, `blood-lint.json` | Blood package/workspace metadata, FFI link configuration, and lint allowlist |
+| `tests/` | Linux Xvfb/xfwm4/lavapipe live smoke script and Python inspector |
+| `.github/workflows/ci.yml` | Linux build/package/smoke CI and Windows check/test/build/subsystem CI |
 | `vendor/` | Vendored Blood UI workspace packages (`ui`, `ui.app`, `ui.tokens`, etc.) |
 | `packaging/` | Debian/RPM build script, wrapper, desktop entry, AppStream metainfo, RPM spec, Windows PowerShell build/install scripts |
 | `assets/` | Brand icons and README preview image |
@@ -50,6 +53,8 @@ The main function opens the runner and loops on `r.next(mut s, shell, draw, on)`
 - `draw(win, s, v)` renders the dock, action strip, Preferences, or hover preview.
 - `on(mut s, msg, cmds)` updates state immediately in response to UI/events.
 - The post-turn loop in `main()` performs side effects that need the runner or native display: initial placement, pending app actions, settings persistence/application, autostart writes, animated placement frames, running-window polling, auto-hide decisions, Preferences placement, dock sizing updates, and hover-preview dwell/capture/placement updates.
+
+Pinned icon reordering uses `Press`/`Hover`/`Release` messages: dragging past 7 px activates drag mode, `drag_reorder_target` maps movement along the dock axis to a clamped pinned index, and `Pending.Reorder` rewrites the dock order and `apps.conf`. Preferences → Pinned Applications emits `Msg.ReorderPin(from, to)` for the Up/Down buttons.
 
 ### Placement and edge geometry
 
@@ -100,9 +105,11 @@ Pure helpers in `dock_model.blood`:
 - `preview_window_choice(windows, active)` — prefers the app's active EWMH window, else its first window, else `0`
 - `preview_card_pos(...)` — positions the fixed 320×252 card 10 px above/below horizontal docks or beside vertical docks, centered on the hovered icon along the dock axis and clamped inside the visible screen with an 8 px margin
 
-State tracks the candidate icon and dwell start, whether the preview is visible, the displayed app/target window, title/placeholder text, whether a live frame exists, an uploaded `ui.ImageId`, a 296×166 capture buffer (rendered 1:1 into the 296×166 card thumbnail), and the placed card origin. Moving to another icon hides the current card and restarts the dwell; leaving the dock, opening the action strip or Preferences, or hiding the dock clears it immediately. `dock_runtime.blood` keeps each app's `active_win` updated from the EWMH snapshot so the preview chooses the right window.
+The preview presentation fields (visible flag, app/target window, title/placeholder, frame flag, image id, placement origin, dwell due/next timestamps) live in the `PreviewState` struct in `dock_preview.blood`; `PreviewState.new()` initializes them and `PreviewState.hide()` clears all presentation fields. Moving to another icon hides the current card and restarts the dwell; leaving the dock, opening the action strip or Preferences, or hiding the dock clears the hover/preview state immediately (including resetting stale hover so a preview cannot reappear after Preferences closes). `dock_runtime.blood` keeps each app's `active_win` updated from the snapshot so the preview chooses the right window; a multi-window picker is not implemented yet, so apps with several windows show the active window or the first open window.
 
-`Preview` is declared conditionally as a `FloatingPanel` with `NoKey` focus and `ignores_mouse`, hidden until ready. The post-turn loop calls `refresh_preview` on first show and every 33 ms (~30 fps) thereafter, replaces the uploaded 296×166 thumbnail image, and calls native `bd_place_preview` to move, shape, raise, and make the card click-through without stealing focus. Minimized/hidden windows show placeholder text instead of a stale frame; closed pinned apps are excluded by `preview_eligible`, while a running app without an open window shows a background/no-window placeholder.
+`Preview` is declared conditionally as a `FloatingPanel` with `NoKey` focus and `ignores_mouse`, hidden until ready. The post-turn loop calls `refresh_preview` on first show and every 33 ms (~30 fps) thereafter, updates the uploaded 296×166 thumbnail image through `replace_image` on the same image slot, and calls native `bd_place_preview` to move, shape, raise, and make the card click-through without stealing focus. Minimized/hidden windows show placeholder text instead of a stale frame; closed pinned apps are excluded by `preview_eligible`, while a running app without an open window shows a background/no-window placeholder.
+
+On Windows the vendored D3D12 host reuses the uploaded texture when dimensions match and keeps a persistent upload staging buffer (`image_stage`) instead of allocating a new staging buffer and texture every preview frame.
 
 Native capture functions:
 
@@ -110,7 +117,7 @@ Native capture functions:
 - `bd_preview_title(win, out, cap)` — reads `_NET_WM_NAME` (UTF-8) with `WM_NAME` fallback, trims controls, and returns UTF-8 bytes
 - `bd_preview_capture(win, out, cap, w, h)` — captures the X11 window drawable with `XGetImage`, aspect-fits it into the output with a dark letterbox, returns `0` for unmapped/iconic/hidden windows, and on non-composited displays reuses the previous frame where the preview card itself obscures the window
 
-On Windows the same FFI functions use topmost `SetWindowPos`/rounded region placement, `GetWindowTextW` for titles, and a best-effort `PrintWindow` capture with a screen-DC `StretchBlt` fallback.
+On Windows the same FFI functions use topmost `SetWindowPos`/rounded region placement, `GetWindowTextW` for titles, and a best-effort `PrintWindow` capture with cached GDI target/source bitmaps and device contexts plus a screen-DC `StretchBlt` fallback. Preview and Preferences placement use the dock monitor's DPI scale, and overlap checks normalize window rectangles against that scale on mixed-DPI desktops.
 
 ### Auto-hide logic
 
@@ -137,9 +144,11 @@ New settings must be added consistently in:
 
 ## Desktop application and icon discovery
 
-`dock_runtime.blood` scans XDG application directories, parses desktop entries, filters non-launchable/hidden entries, and resolves icons through standard icon roots and themes. Icon lookup tries each candidate path and decodes candidate-by-candidate; broken theme symlinks simply fall through to the next size/theme instead of producing a missing icon. If no PNG decodes, the dock draws a colored monogram tile.
+`dock_runtime.blood` scans XDG application directories, parses desktop entries, filters non-launchable/hidden entries, and resolves icons through standard icon roots and themes. Icon lookup tries each candidate path and decodes candidate-by-candidate; broken theme symlinks simply fall through to the next size/theme instead of producing a missing icon. After PNG candidates, an optional SVG fallback rasterizes matching `.svg` icons with `rsvg-convert` at 128×128 and caches the PNG under `~/.cache/blooddock`; if the converter is absent or fails, the lookup falls through. If no icon decodes, the dock draws a colored monogram tile.
 
-Running applications are matched by EWMH class/aliases, with unpinned running-only apps appended after pinned apps and removed once closed.
+On Windows, discovery scans Start Menu `.lnk` shortcuts (deduplicated by executable as before) plus packaged UWP/Microsoft Store entries from the `AppsFolder` shell namespace. Only AppsFolder entries whose AppUserModelID contains `!` are treated as UWP entries; they launch through `explorer.exe shell:AppsFolder\<AUMID>`, get stable title-based stems/class keys, and extract a 256 px icon using the combined AppsFolder absolute PIDL. Desktop AppsFolder duplicates are skipped so the app table stays within its 256-entry bound.
+
+Running applications are matched by EWMH class/aliases on Linux and by process/window-class keys (or normalized `ApplicationFrameWindow` titles for UWP apps) on Windows, with unpinned running-only apps appended after pinned apps and removed once closed.
 
 ## Native X11/EWMH helper
 
@@ -164,17 +173,19 @@ Key functions:
 
 ## Updater
 
-`dock_model.blood` provides pure helpers: `parse_version`, `version_newer` (major/minor/patch comparison), `parse_release_info` (extracts `tag_name` and `.deb`/`.rpm`/`SHA256SUMS` asset URLs), `checksum_for_asset`, and `choose_package_kind`.
+`dock_model.blood` provides pure helpers: `parse_version`, `version_newer` (major/minor/patch comparison), `parse_release_info` (extracts `tag_name` and `.deb`/`.rpm`/`.zip`/`SHA256SUMS` asset URLs), `update_asset_url` (platform/package selection), `checksum_for_asset`, and `choose_package_kind`.
 
-`main.blood` starts an automatic background check once after startup when `update_auto_check` is enabled, and polls the rc files during the 1 s existing poll. Manual **Check for updates** / **Install update** buttons set request flags processed by the post-turn loop. Install success sets a pending-restart flag; the post-turn loop calls `restart_dock()` (detached relaunch via the installed launcher) and requests the runner quit. The API URL can be overridden with `BLOODDOCK_UPDATE_API_URL` for fixture testing.
+`main.blood` starts an automatic background check once after startup when `update_auto_check` is enabled, and polls the rc files during the 1 s existing poll. Manual **Check for updates** / **Install update** buttons set request flags processed by the post-turn loop. On Linux, install success sets a pending-restart flag; the post-turn loop calls `restart_dock()` (detached relaunch via the installed launcher) and requests the runner quit. On Windows, the hidden PowerShell install helper writes `update-install.rc` = `0` as a handoff, waits for the dock process to exit, replaces files in the install folder from the extracted ZIP, and relaunches `BloodDock.exe` itself, so main does not run the Linux `restart_dock()` path. State files live in the config directory (`%APPDATA%\blooddock` on Windows): `update-check.ps1/.rc/.json/.error`, `update-install.ps1/.rc/.error/.log`, `update-package.url`, `update-sums.url`, and `update-kind`. The API URL can be overridden with `BLOODDOCK_UPDATE_API_URL` for fixture testing on both platforms.
 
 ## Windows 11 backend
 
-On Windows the UI uses the vendored `ui` Win32/DirectComposition host. `native/dock_win.c` implements all `bd_*` symbols: DPI-scaled topmost placement (`SetWindowPos`), rounded `SetWindowRgn` shape, pointer polling via `GetCursorPos`, `EnumWindows` snapshots/overlap checks, focus/minimize/close actions, Start Menu `.lnk` resolution via `IShellLinkW`, HICON-to-PNG icon caching, `ShellExecuteW` launching via `<config>/launch.txt`, and best-effort hover-preview capture (`PrintWindow` with a screen-DC fallback). `BloodDock.exe` links with `/SUBSYSTEM:WINDOWS` so launching it never opens a console, and floating panel windows opt out of the DWM system backdrop so the area outside the rounded corners stays transparent. `dock_runtime.blood` branches on `OS=Windows_NT` for `%APPDATA%\blooddock` config, Windows app discovery/default pins, Startup `.cmd` autostart, and shows a preview notice instead of running the Linux package updater.
+On Windows the UI uses the vendored `ui` Win32/DirectComposition host. `native/dock_win.c` implements all `bd_*` symbols: DPI-scaled topmost placement (`SetWindowPos`), rounded `SetWindowRgn` shape, pointer polling via `GetCursorPos`, `EnumWindows` snapshots/overlap checks, `IVirtualDesktopManager` workspace filtering, focus/minimize/close actions, Start Menu `.lnk` plus packaged AppsFolder UWP discovery and combined-PIDL icon caching, `ShellExecuteW` launching via `<config>/launch.txt` (including `explorer.exe shell:AppsFolder\...` for UWP), Startup `.lnk` creation via `IShellLinkW`, hidden PowerShell updater workers, a native fatal-error message box, and best-effort hover-preview capture (`PrintWindow` with cached GDI buffers and a screen-DC fallback). `BloodDock.exe` links with `/SUBSYSTEM:WINDOWS` so launching it never opens a console, and floating panel windows opt out of the DWM system backdrop so the area outside the rounded corners stays transparent. `dock_runtime.blood` branches on `OS=Windows_NT` for `%APPDATA%\blooddock` config, Windows app discovery/default pins, `.lnk` autostart, and Windows ZIP updates; fatal startup errors are appended to `%APPDATA%\blooddock\blooddock.log` and shown in a native dialog, while already-running launches are logged without a popup.
 
 ## Autostart
 
 `autostart_desktop_text` builds a deterministic XDG desktop entry. `set_autostart` writes it under `$XDG_CONFIG_HOME/autostart/blooddock.desktop`. `autostart_exec_path` prefers `/usr/bin/BloodDock` (packaged install), then `~/.local/bin/BloodDock` (local `install.sh`), then the current executable path. `autostart_is_enabled` treats the entry as active only when it contains `[Desktop Entry]` and lacks `Hidden=true`.
+
+On Windows, `bd_win_autostart_set` creates/removes `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BloodDock.lnk` via `IShellLinkW` pointing at the running executable, deletes the legacy `BloodDock.cmd`, and `bd_win_autostart_enabled` checks the `.lnk` (or a legacy enabled `.cmd` marker for migration).
 
 ## Packaging
 
@@ -184,5 +195,7 @@ On Windows the UI uses the vendored `ui` Win32/DirectComposition host. `native/d
 - builds the `.deb` with `dpkg-deb`
 - builds the `.rpm` with `rpmbuild` and the checked-in spec
 - writes `SHA256SUMS`
+
+`packaging/build-windows.ps1` runs check/tests, builds `BloodDock.exe`, stages it with `assets`, `docs`, docs/installer, and `version.txt`, then creates `dist/BloodDock-<version>-windows-x64.zip`. `packaging/install-windows.ps1` installs into `%LOCALAPPDATA%\Programs\BloodDock`, creates a Start Menu shortcut, writes an HKCU uninstall entry pointing at the copied script, and supports `-Uninstall` to remove shortcuts, Startup entries, registry key, and install folder.
 
 The shell wrapper probes both `lib/blooddock` (Debian layout) and `lib64/blooddock` (RPM layout), exports `LD_LIBRARY_PATH`, and execs the real binary.
