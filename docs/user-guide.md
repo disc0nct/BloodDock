@@ -12,6 +12,8 @@ Each application tile is one of:
 
 A hairline separator appears between pinned applications and running-only applications when both are present.
 
+Running-only applications resolve their own icons instead of showing a placeholder: on Windows regular windows use the actual process executable icon, UWP windows resolve the hosted package AUMID icon, and Start Menu shortcuts extract their shortcut icon; on Linux unknown window classes try icon-theme candidates derived from `WM_CLASS` before falling back to a monogram tile. On Windows 11 the DirectComposition rounded dock border is alpha-composited and anti-aliased, with transparent corner clicks passing through.
+
 ### Controls
 
 | Input | Action |

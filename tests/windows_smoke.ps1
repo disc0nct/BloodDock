@@ -31,6 +31,7 @@ public static class WinSmoke {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern int GetWindowRgn(IntPtr h, IntPtr r);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr GetProp(IntPtr h, string name);
     [DllImport("gdi32.dll")] public static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
     [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr o);
     [DllImport("gdi32.dll")] public static extern bool PtInRegion(IntPtr r, int x, int y);
@@ -61,6 +62,12 @@ public static class WinSmoke {
         bool center = PtInRegion(rgn, rect[2] / 2, rect[3] / 2);
         DeleteObject(rgn);
         return kind + "," + (corner ? 1 : 0) + "," + (center ? 1 : 0);
+    }
+    public static bool DComp(long h) {
+        return GetProp(new IntPtr(h), "BloodUiDComp") != IntPtr.Zero;
+    }
+    public static int RoundRadius(long h) {
+        return (int)GetProp(new IntPtr(h), "BloodUiRoundRadius").ToInt64();
     }
 }
 "@
@@ -119,14 +126,22 @@ update_auto_check=false
     }
 
     $shape = ""
+    $mode = ""
     $shapeDeadline = (Get-Date).AddSeconds(10)
     do {
         $shape = [WinSmoke]::Shape($handle)
-        if ($shape -match '^[23],0,1$') { break }
+        if ([WinSmoke]::DComp($handle) -and $shape -eq '0,0,0' -and [WinSmoke]::RoundRadius($handle) -gt 0) {
+            $mode = "dcomp"
+            break
+        }
+        if (-not [WinSmoke]::DComp($handle) -and $shape -match '^[23],0,1$') {
+            $mode = "region"
+            break
+        }
         Start-Sleep -Milliseconds 200
     } while ((Get-Date) -lt $shapeDeadline)
-    if ($shape -notmatch '^[23],0,1$') {
-        throw "Expected rounded dock region with transparent corner and solid center, got $shape"
+    if (-not $mode) {
+        throw "Expected DirectComposition alpha path (region 0,0,0 + round radius) or rounded region 3,0,1, got $shape"
     }
 
     $dup = Start-Process -FilePath $Binary -WorkingDirectory $binaryDir -PassThru
@@ -141,7 +156,7 @@ update_auto_check=false
         throw "Second launch did not log already-running notice"
     }
 
-    Write-Host "WINDOWS_SMOKE_OK dock=$($rect[0]),$($rect[1]),$($rect[2])x$($rect[3]) region=$shape duplicate=logged"
+    Write-Host "WINDOWS_SMOKE_OK dock=$($rect[0]),$($rect[1]),$($rect[2])x$($rect[3]) mode=$mode region=$shape duplicate=logged"
 } catch {
     Write-Error "WINDOWS_SMOKE_FAIL: $($_.Exception.Message)"
     exit 1

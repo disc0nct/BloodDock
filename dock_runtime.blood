@@ -24,6 +24,7 @@ pub extern service X11Dock {
     fn bd_win_apps(mut out: [u8]) -> i32 = "bd_win_apps";
     fn bd_win_launch_file() -> i32 = "bd_win_launch_file";
     fn bd_win_message_box(title: [u8], msg: [u8]) -> i32 = "bd_win_message_box";
+    fn bd_win_window_icon(win: u64, mut out: [u8]) -> i32 = "bd_win_window_icon";
     fn bd_win_autostart_set(enabled: i32) -> i32 = "bd_win_autostart_set";
     fn bd_win_autostart_enabled() -> i32 = "bd_win_autostart_enabled";
     fn bd_place_preview(x: i32, y: i32, w: i32, h: i32, r: i32) -> i32 = "bd_place_preview";
@@ -37,7 +38,7 @@ pub fn os_is_windows() -> bool needs { std.sys.Env } {
 }
 
 /// Current application version shown by the updater UI.
-pub const APP_VERSION: str = "1.3.2";
+pub const APP_VERSION: str = "1.3.3";
 
 /// File locations for the dock.
 pub struct DockPaths {
@@ -572,7 +573,7 @@ fn decode_icon_rgba(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
 
 fn win_app_rows() -> Vec<WinAppEntry> needs { X11Dock } {
     let out: Vec<WinAppEntry> = []
-    let buf: [u8; 65536] = [0u8; 65536]
+    let buf: [u8; 131072] = [0u8; 131072]
     let n = X11Dock.bd_win_apps(mut buf)
     if n <= 0 { return out }
     let text = std.text.from_utf8_slice(buf[0..n.to_u64()]) catch { std.Malformed { .. } => return out }
@@ -603,6 +604,27 @@ fn win_entry_at(rows: Vec<WinAppEntry>, i: u64) -> DesktopEntry {
         terminal: false
         no_display: false
         hidden: false
+    }
+}
+
+fn extend_app_aliases(move app: DockApp, extra: Vec<str>) -> DockApp {
+    for raw in extra {
+        let a = raw.trim().ascii_lower_str()
+        if a.len > 0u64 && !app.aliases.contains(a.clone()) { app.aliases.push(move a) }
+    }
+    app
+}
+
+fn finish_win_row(rows: Vec<WinAppEntry>, idx: u64, home: str, themes: Vec<str>, pinned: bool) -> Option<DockApp> needs { std.sys.Fs, std.sys.Process } {
+    let extra = rows[idx].aliases.clone()
+    if rows[idx].class_key.len > 0u64 && !extra.contains(rows[idx].class_key.clone()) {
+        extra.push(rows[idx].class_key.clone())
+    }
+    let e = win_entry_at(rows, idx)
+    if finish_app(move e, home, themes, pinned) is .Some(app) {
+        .Some(extend_app_aliases(move app, extra))
+    } else {
+        .None
     }
 }
 
@@ -711,8 +733,7 @@ pub fn load_dock_apps() -> (Vec<DockApp>, str) needs { std.sys.Env, std.sys.Fs, 
         for spec in specs {
             let idx = win_find_row(rows.clone(), spec)
             if idx >= 0i64 {
-                let e = win_entry_at(rows.clone(), idx.to_u64())
-                if finish_app(move e, paths.home.clone(), themes.clone(), true) is .Some(app) { apps.push(app) }
+                if finish_win_row(rows.clone(), idx.to_u64(), paths.home.clone(), themes.clone(), true) is .Some(app) { apps.push(app) }
             }
         }
         if apps.len() == 0u64 {
@@ -721,8 +742,7 @@ pub fn load_dock_apps() -> (Vec<DockApp>, str) needs { std.sys.Env, std.sys.Fs, 
             for spec in windows_default_pins(stems) {
                 let idx = win_find_row(rows.clone(), spec)
                 if idx >= 0i64 {
-                    let e = win_entry_at(rows.clone(), idx.to_u64())
-                    if finish_app(move e, paths.home.clone(), themes.clone(), true) is .Some(app) { apps.push(app) }
+                    if finish_win_row(rows.clone(), idx.to_u64(), paths.home.clone(), themes.clone(), true) is .Some(app) { apps.push(app) }
                 }
             }
         }
@@ -826,6 +846,9 @@ pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland
     let procs: Vec<str> = []
     if wayland { procs = query_proc_names() }
     let changed = false
+    let dp = dock_paths()
+    let home = dp.home.clone()
+    let themes: Vec<str> = if os_is_windows() { [] } else { icon_themes(dp) }
 
     // Append unpinned running applications in first-seen order.
     for w in 0..snap.windows.len() {
@@ -840,7 +863,32 @@ pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland
                 continue
             }
         }
-        apps.push(generic_running_app(cls))
+        let icon_path = ""
+        let rgba: Vec<u8> = []
+        if os_is_windows() {
+            let buf: [u8; 1024] = [0u8; 1024]
+            let n = X11Dock.bd_win_window_icon(snap.windows[w].id, mut buf)
+            if n > 0 {
+                let parsed = std.text.from_utf8_slice(buf[0..n.to_u64()]) catch { std.Malformed { .. } => "invalid-icon-path" }
+                let p = parsed.trim().clone()
+                if p.len >= 3u64 && p.byte(1) == 58u8 {
+                    icon_path = p
+                    if load_icon_rgba(icon_path.clone(), [], home.clone()) is .Some(px) { rgba = px }
+                }
+            }
+        } else {
+            for cand in running_icon_candidates(cls.clone()) {
+                if load_icon_rgba(cand.clone(), themes.clone(), home.clone()) is .Some(px) {
+                    icon_path = cand.clone()
+                    rgba = px
+                    break
+                }
+            }
+        }
+        let gapp = generic_running_app(cls)
+        gapp.entry.icon = icon_path
+        gapp.rgba = rgba
+        apps.push(gapp)
         changed = true
     }
 
@@ -918,7 +966,11 @@ pub fn load_available_apps(pinned_stems: Vec<str>) -> Vec<AvailApp> needs { std.
             if pinned_stems.contains(stem.clone()) { continue }
             let aliases: Vec<str> = []
             aliases.push(stem.clone())
-            if rows[i].class_key.len > 0u64 { aliases.push(rows[i].class_key.clone()) }
+            if rows[i].class_key.len > 0u64 && !aliases.contains(rows[i].class_key.clone()) { aliases.push(rows[i].class_key.clone()) }
+            for a in rows[i].aliases.clone() {
+                let al = a.trim().ascii_lower_str()
+                if al.len > 0u64 && !aliases.contains(al.clone()) { aliases.push(al) }
+            }
             out.push(AvailApp {
                 stem: stem.clone()
                 name: rows[i].name.clone()
@@ -973,8 +1025,7 @@ fn load_app_from_path(path: str, pinned: bool) -> Option<DockApp> needs { std.sy
         if idx < 0i64 { return .None }
         let paths = dock_paths()
         let themes: Vec<str> = []
-        let e = win_entry_at(rows, idx.to_u64())
-        return finish_app(move e, paths.home, themes, pinned)
+        return finish_win_row(rows, idx.to_u64(), paths.home, themes, pinned)
     }
     if !path.starts_with("/") || !file_exists(path) { return .None }
     let paths = dock_paths()

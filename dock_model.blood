@@ -26,17 +26,28 @@ pub struct WinAppEntry {
     pub exe: str
     pub args: str
     pub icon_path: str
+    pub aliases: Vec<str>
 }
 
-/// Parses a tab-separated Windows app line: stem, name, class_key, exe, args, icon_path.
+/// Parses a tab-separated Windows app line: stem, name, class_key, exe, args, icon_path[, aliases].
 pub fn parse_win_app_line(line: str) -> Option<WinAppEntry> {
     let t = if line.ends_with("\r") { line[0..line.len - 1u64].clone() } else { line.clone() }
     let f = t.split("\t")
-    if f.len() != 6u64 { return .None }
+    if f.len() != 6u64 && f.len() != 7u64 { return .None }
     if f[0].len == 0u64 || f[3].len == 0u64 { return .None }
     let args = if f[4] == "-" { "" } else { f[4].clone() }
     let icon = if f[5] == "-" { "" } else { f[5].clone() }
-    .Some(WinAppEntry { stem: f[0].clone(), name: f[1].clone(), class_key: f[2].clone(), exe: f[3].clone(), args: args, icon_path: icon })
+    let aliases: Vec<str> = []
+    if f.len() == 7u64 {
+        for raw in f[6].split(",") {
+            let a = raw.trim().ascii_lower_str()
+            if a.len > 0u64 && !aliases.contains(a.clone()) { aliases.push(a) }
+        }
+    }
+    if aliases.len() == 0u64 && f[2].len > 0u64 {
+        aliases.push(f[2].ascii_lower_str())
+    }
+    .Some(WinAppEntry { stem: f[0].clone(), name: f[1].clone(), class_key: f[2].clone(), exe: f[3].clone(), args: args, icon_path: icon, aliases: aliases })
 }
 
 /// A parsed `.desktop` application entry plus where it came from.
@@ -263,6 +274,47 @@ pub fn class_matches(cls: str, aliases: Vec<str>) -> bool {
         if class_matches_one(cls, raw) { return true }
     }
     false
+}
+
+fn push_running_icon_name(mut out: Vec<str>, raw: str) {
+    let t = raw.trim()
+    if t.len == 0u64 { return }
+    if !out.contains(t.clone()) { out.push(t.clone()) }
+    let low = t.ascii_lower_str()
+    if low != t && !out.contains(low.clone()) { out.push(low) }
+}
+
+/// Icon-theme lookup candidates for a running window class when no desktop entry matched.
+/// Tries the full WM_CLASS, its last dotted component, `.desktop`-stripped names, and
+/// wrapper-suffixed (`-bin`/`.bin`) names so running-only apps get their own icon.
+pub fn running_icon_candidates(cls: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let raw = cls.trim()
+    if raw.len == 0u64 { return out }
+    push_running_icon_name(mut out, raw.clone())
+    let low = raw.ascii_lower_str()
+    let base = if low.ends_with(".desktop") && raw.len > 8u64 {
+        raw[0..raw.len - 8u64].clone()
+    } else {
+        raw.clone()
+    }
+    push_running_icon_name(mut out, base.clone())
+    let base_low = base.ascii_lower_str()
+    let stripped = if base_low.ends_with("-bin") && base.len > 4u64 {
+        base[0..base.len - 4u64].clone()
+    } else if base_low.ends_with(".bin") && base.len > 4u64 {
+        base[0..base.len - 4u64].clone()
+    } else {
+        base.clone()
+    }
+    if stripped.len > 0u64 {
+        push_running_icon_name(mut out, stripped.clone())
+        let dot = stripped.rfind(".") catch { NotFound {} => stripped.len }
+        if dot < stripped.len && dot > 0u64 {
+            push_running_icon_name(mut out, stripped[dot + 1u64..].clone())
+        }
+    }
+    out
 }
 
 /// Friendly fallback name for a running window with no matching desktop entry: the last

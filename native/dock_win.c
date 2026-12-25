@@ -64,8 +64,10 @@ typedef struct {
     wchar_t name[192];
     wchar_t exe[1024];
     wchar_t icon_exe[1024];
+    wchar_t icon_source[2048];
     wchar_t args[1024];
     char class_key[96];
+    char aliases[384];
     char icon_png[1024];
 } WinApp;
 
@@ -268,11 +270,21 @@ int bd_place_settings(int x, int y) {
 int bd_shape(uint64_t win, int w, int h, int r) {
     HWND hw = (HWND)(uintptr_t)win;
     if (!hw || !IsWindow(hw) || w <= 0 || h <= 0) return 0;
+    float s = win_scale(hw);
+    if (GetPropW(hw, L"BloodUiDComp") != NULL) {
+        // The DirectComposition swapchain already carries premultiplied alpha, so clipping the
+        // window with a 1-bit GDI region would make the antialiased rounded edge jagged.
+        int rad_px = r > 0 ? (int)lroundf((float)r * s) : 0;
+        if (rad_px < 0) rad_px = 0;
+        SetPropW(hw, L"BloodUiRoundRadius", (HANDLE)(uintptr_t)rad_px);
+        SetWindowRgn(hw, NULL, TRUE);
+        return 1;
+    }
+    SetPropW(hw, L"BloodUiRoundRadius", NULL);
     if (r <= 0) {
         SetWindowRgn(hw, NULL, TRUE);
         return 1;
     }
-    float s = win_scale(hw);
     int pw = (int)lroundf((float)w * s) + 1;
     int ph = (int)lroundf((float)h * s) + 1;
     int d = (int)lroundf((float)r * 2.0f * s);
@@ -345,7 +357,7 @@ int bd_pointer_inside(uint64_t win, int kx, int ky, int kw, int kh) {
 
 static const wchar_t *const g_shell_classes[] = {
     L"Progman", L"WorkerW", L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd",
-    L"Windows.UI.Core.CoreWindow", L"ApplicationManager_DesktopShellWindow",
+    L"ApplicationManager_DesktopShellWindow",
     L"DV2ControlHost", L"SysShadow", L"IME", L"MSCTFIME UI", NULL
 };
 
@@ -384,15 +396,27 @@ static int process_exe_key(DWORD pid, char *out, size_t cap, wchar_t *exe_w, siz
         w_copy(stem, 256u, base);
         size_t n = wcslen(stem);
         if (n > 4u && _wcsicmp(stem + n - 4u, L".exe") == 0) stem[n - 4u] = L'\0';
-        for (wchar_t *p = stem; *p; p++) {
-            if (*p >= L'A' && *p <= L'Z') *p = (wchar_t)(*p - L'A' + L'a');
+        uwp_title_key(stem, out, cap);
+        if (out[0] == '\0') {
+            w_to_u8(stem, out, cap);
+            sanitize_utf8(out);
         }
-        w_to_u8(stem, out, cap);
-        sanitize_utf8(out);
         ok = out[0] != '\0';
     }
     CloseHandle(proc);
     return ok;
+}
+
+static int process_is_shell_host(DWORD pid) {
+    char key[128];
+    if (!process_exe_key(pid, key, sizeof key, NULL, 0u)) return 0;
+    return strcmp(key, "startmenuexperiencehost") == 0
+        || strcmp(key, "searchexperiencehost") == 0
+        || strcmp(key, "searchhost") == 0
+        || strcmp(key, "shellexperiencehost") == 0
+        || strcmp(key, "textinputhost") == 0
+        || strcmp(key, "lockapp") == 0
+        || strcmp(key, "cortana") == 0;
 }
 
 static int window_looks_normal(HWND hwnd, wchar_t *cls_out, size_t cls_cap) {
@@ -406,6 +430,9 @@ static int window_looks_normal(HWND hwnd, wchar_t *cls_out, size_t cls_cap) {
     if (window_is_cloaked(hwnd)) return 0;
     if (!window_on_current_desktop(hwnd)) return 0;
     if (GetWindowTextLengthW(hwnd) == 0u) return 0;
+    DWORD win_pid = 0u;
+    GetWindowThreadProcessId(hwnd, &win_pid);
+    if (win_pid != 0u && process_is_shell_host(win_pid)) return 0;
     wchar_t cls[128];
     cls[0] = L'\0';
     GetClassNameW(hwnd, cls, 128);
@@ -435,7 +462,8 @@ static BOOL CALLBACK query_proc(HWND hwnd, LPARAM lp) {
     wcls[0] = L'\0';
     GetClassNameW(hwnd, wcls, 128);
     int key_ok = 0;
-    if (_wcsicmp(wcls, L"ApplicationFrameWindow") == 0) {
+    if (_wcsicmp(wcls, L"ApplicationFrameWindow") == 0
+        || _wcsicmp(wcls, L"Windows.UI.Core.CoreWindow") == 0) {
         wchar_t title[256];
         title[0] = L'\0';
         GetWindowTextW(hwnd, title, 256);
@@ -711,55 +739,59 @@ static int write_png_rgba_w(const wchar_t *path, int w, int h, const unsigned ch
     return ok;
 }
 
+static int save_hbitmap_png(HBITMAP hbm, const wchar_t *path) {
+    if (!hbm || !path) return 0;
+    int ok = 0;
+    BITMAP bm;
+    if (GetObjectW(hbm, sizeof bm, &bm)) {
+        int w = bm.bmWidth, h = bm.bmHeight;
+        if (w > 0 && h > 0) {
+            BITMAPINFO bmi;
+            memset(&bmi, 0, sizeof bmi);
+            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bmi.bmiHeader.biWidth = w;
+            bmi.bmiHeader.biHeight = -h;
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            bmi.bmiHeader.biCompression = BI_RGB;
+            unsigned char *bgra = (unsigned char *)malloc((size_t)w * (size_t)h * 4u);
+            if (bgra) {
+                HDC dc = GetDC(NULL);
+                int lines = dc ? GetDIBits(dc, hbm, 0u, (UINT)h, bgra, &bmi, DIB_RGB_COLORS) : 0;
+                if (dc) ReleaseDC(NULL, dc);
+                if (lines > 0) {
+                    unsigned char *rgba = (unsigned char *)malloc((size_t)w * (size_t)h * 4u);
+                    if (rgba) {
+                        int any_alpha = 0;
+                        for (int i = 0; i < w * h; i++) {
+                            if (bgra[i * 4 + 3] != 0u) any_alpha = 1;
+                        }
+                        for (int i = 0; i < w * h; i++) {
+                            unsigned char b = bgra[i * 4 + 0];
+                            unsigned char g = bgra[i * 4 + 1];
+                            unsigned char r = bgra[i * 4 + 2];
+                            unsigned char a = any_alpha ? bgra[i * 4 + 3] : 255u;
+                            rgba[i * 4 + 0] = r;
+                            rgba[i * 4 + 1] = g;
+                            rgba[i * 4 + 2] = b;
+                            rgba[i * 4 + 3] = a;
+                        }
+                        ok = write_png_rgba_w(path, w, h, rgba);
+                        free(rgba);
+                    }
+                }
+                free(bgra);
+            }
+        }
+    }
+    return ok;
+}
+
 static int save_hicon_png(HICON icon, const wchar_t *path) {
     if (!icon || !path) return 0;
     ICONINFO ii;
     if (!GetIconInfo(icon, &ii)) return 0;
-    int ok = 0;
-    if (ii.hbmColor) {
-        BITMAP bm;
-        if (GetObjectW(ii.hbmColor, sizeof bm, &bm)) {
-            int w = bm.bmWidth, h = bm.bmHeight;
-            if (w > 0 && h > 0) {
-                BITMAPINFO bmi;
-                memset(&bmi, 0, sizeof bmi);
-                bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-                bmi.bmiHeader.biWidth = w;
-                bmi.bmiHeader.biHeight = -h;
-                bmi.bmiHeader.biPlanes = 1;
-                bmi.bmiHeader.biBitCount = 32;
-                bmi.bmiHeader.biCompression = BI_RGB;
-                unsigned char *bgra = (unsigned char *)malloc((size_t)w * (size_t)h * 4u);
-                if (bgra) {
-                    HDC dc = GetDC(NULL);
-                    int lines = dc ? GetDIBits(dc, ii.hbmColor, 0u, (UINT)h, bgra, &bmi, DIB_RGB_COLORS) : 0;
-                    if (dc) ReleaseDC(NULL, dc);
-                    if (lines > 0) {
-                        unsigned char *rgba = (unsigned char *)malloc((size_t)w * (size_t)h * 4u);
-                        if (rgba) {
-                            int any_alpha = 0;
-                            for (int i = 0; i < w * h; i++) {
-                                if (bgra[i * 4 + 3] != 0u) any_alpha = 1;
-                            }
-                            for (int i = 0; i < w * h; i++) {
-                                unsigned char b = bgra[i * 4 + 0];
-                                unsigned char g = bgra[i * 4 + 1];
-                                unsigned char r = bgra[i * 4 + 2];
-                                unsigned char a = any_alpha ? bgra[i * 4 + 3] : 255u;
-                                rgba[i * 4 + 0] = r;
-                                rgba[i * 4 + 1] = g;
-                                rgba[i * 4 + 2] = b;
-                                rgba[i * 4 + 3] = a;
-                            }
-                            ok = write_png_rgba_w(path, w, h, rgba);
-                            free(rgba);
-                        }
-                    }
-                    free(bgra);
-                }
-            }
-        }
-    }
+    int ok = ii.hbmColor ? save_hbitmap_png(ii.hbmColor, path) : 0;
     if (ii.hbmColor) DeleteObject(ii.hbmColor);
     if (ii.hbmMask) DeleteObject(ii.hbmMask);
     return ok;
@@ -797,7 +829,7 @@ static int extract_icon_png_w(const wchar_t *source, const wchar_t *icon_dir,
     wchar_t dir_w[1024];
     u8_to_w(stem_s, dir_w, 1024u);
     wchar_t png_path[1200];
-    StringCchPrintfW(png_path, 1200u, L"%ls\\%ls.png", icon_dir, dir_w);
+    StringCchPrintfW(png_path, 1200u, L"%ls\\icon-%ls.png", icon_dir, dir_w);
     if (png_width_w(png_path) < 128) {
         int saved = 0;
         SHFILEINFOW sfi;
@@ -845,7 +877,7 @@ static int extract_pidl_icon_png_w(PIDLIST_ABSOLUTE root_pidl, PCUITEMID_CHILD p
     wchar_t stem_w[96];
     u8_to_w(stem_s, stem_w, 96u);
     wchar_t png_path[1200];
-    StringCchPrintfW(png_path, 1200u, L"%ls\\%ls.png", icon_dir, stem_w);
+    StringCchPrintfW(png_path, 1200u, L"%ls\\icon-%ls.png", icon_dir, stem_w);
     if (png_width_w(png_path) < 128) {
         int saved = 0;
         // SHGetFileInfo requires an absolute PIDL; child PIDLs enumerate relative to AppsFolder.
@@ -880,6 +912,47 @@ static int extract_pidl_icon_png_w(PIDLIST_ABSOLUTE root_pidl, PCUITEMID_CHILD p
     return 1;
 }
 
+static int extract_aumid_icon_png_w(const wchar_t *aumid, const wchar_t *icon_dir,
+                                    const char *stem, char *out_utf8, size_t out_cap) {
+    if (out_utf8 && out_cap > 0u) out_utf8[0] = '\0';
+    if (!aumid || !aumid[0] || !icon_dir || !stem || !stem[0]) return 0;
+    char stem_s[96];
+    size_t sl = strlen(stem);
+    if (sl >= sizeof stem_s) sl = sizeof stem_s - 1u;
+    memcpy(stem_s, stem, sl);
+    stem_s[sl] = '\0';
+    sanitize_utf8(stem_s);
+    for (char *p = stem_s; *p; p++) {
+        if (*p == '/' || *p == '\\' || *p == ':') *p = '_';
+    }
+    wchar_t stem_w[96];
+    u8_to_w(stem_s, stem_w, 96u);
+    wchar_t png_path[1200];
+    StringCchPrintfW(png_path, 1200u, L"%ls\\icon-%ls.png", icon_dir, stem_w);
+    if (png_width_w(png_path) < 128) {
+        wchar_t parsing[1024];
+        StringCchPrintfW(parsing, 1024u, L"shell:AppsFolder\\%ls", aumid);
+        ensure_com();
+        IShellItem *item = NULL;
+        if (SUCCEEDED(SHCreateItemFromParsingName(parsing, NULL, &IID_IShellItem, (void **)&item)) && item) {
+            IShellItemImageFactory *fac = NULL;
+            if (SUCCEEDED(item->lpVtbl->QueryInterface(item, &IID_IShellItemImageFactory, (void **)&fac)) && fac) {
+                SIZE sz = { 256, 256 };
+                HBITMAP hb = NULL;
+                if (SUCCEEDED(fac->lpVtbl->GetImage(fac, sz, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, &hb)) && hb) {
+                    save_hbitmap_png(hb, png_path);
+                    DeleteObject(hb);
+                }
+                fac->lpVtbl->Release(fac);
+            }
+            item->lpVtbl->Release(item);
+        }
+    }
+    if (GetFileAttributesW(png_path) == INVALID_FILE_ATTRIBUTES) return 0;
+    if (out_utf8 && out_cap > 0u) w_to_u8(png_path, out_utf8, out_cap);
+    return 1;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Start Menu app discovery                                                   */
 /* -------------------------------------------------------------------------- */
@@ -902,11 +975,11 @@ static void make_class_key(const wchar_t *exe, char *out, size_t cap) {
     w_copy(stem, 256u, base);
     size_t n = wcslen(stem);
     if (n > 4u && _wcsicmp(stem + n - 4u, L".exe") == 0) stem[n - 4u] = L'\0';
-    for (wchar_t *p = stem; *p; p++) {
-        if (*p >= L'A' && *p <= L'Z') *p = (wchar_t)(*p - L'A' + L'a');
+    uwp_title_key(stem, out, cap);
+    if (out[0] == '\0') {
+        w_to_u8(stem, out, cap);
+        sanitize_utf8(out);
     }
-    w_to_u8(stem, out, cap);
-    sanitize_utf8(out);
 }
 
 static void make_stem(const wchar_t *exe, const wchar_t *fallback_name, char *out, size_t cap) {
@@ -950,6 +1023,67 @@ static int find_app_by_stem(const WinApp *apps, int count, const char *stem) {
     return -1;
 }
 
+static int win_has_alias(const WinApp *a, const char *alias) {
+    if (!a || !alias || !alias[0] || !a->aliases[0]) return 0;
+    size_t want = strlen(alias);
+    const char *p = a->aliases;
+    while (*p) {
+        const char *comma = strchr(p, ',');
+        size_t len = comma ? (size_t)(comma - p) : strlen(p);
+        if (len == want && memcmp(p, alias, len) == 0) return 1;
+        if (!comma) break;
+        p = comma + 1;
+    }
+    return 0;
+}
+
+static void add_win_alias(WinApp *a, const char *alias) {
+    if (!a || !alias || !alias[0] || win_has_alias(a, alias)) return;
+    size_t cur = strlen(a->aliases);
+    size_t len = strlen(alias);
+    if (cur + (cur ? 1u : 0u) + len >= sizeof a->aliases) return;
+    if (cur) a->aliases[cur++] = ',';
+    memcpy(a->aliases + cur, alias, len);
+    a->aliases[cur + len] = '\0';
+}
+
+static void add_arg_exe_aliases(WinApp *a, const wchar_t *args) {
+    if (!a || !args || !args[0]) return;
+    const wchar_t *p = args;
+    while (*p) {
+        while (*p == L' ' || *p == L'\t' || *p == L',' || *p == L'=') p++;
+        if (!*p) break;
+        int quoted = (*p == L'"' || *p == L'\'');
+        if (quoted) p++;
+        const wchar_t *start = p;
+        if (quoted) {
+            while (*p && *p != L'"' && *p != L'\'') p++;
+        } else {
+            while (*p && *p != L' ' && *p != L'\t' && *p != L',' && *p != L'"' && *p != L'\'') p++;
+        }
+        const wchar_t *end = p;
+        if (quoted && *p) p++;
+        size_t len = (size_t)(end - start);
+        if (len > 4u && len < 512u && _wcsnicmp(end - 4, L".exe", 4) == 0) {
+            const wchar_t *base = start;
+            for (const wchar_t *q = start; q < end; q++) {
+                if (*q == L'\\' || *q == L'/') base = q + 1;
+            }
+            wchar_t stem[256];
+            size_t blen = (size_t)(end - base);
+            if (blen > 4u && blen < 250u) {
+                blen -= 4u;
+                memcpy(stem, base, blen * sizeof(wchar_t));
+                stem[blen] = L'\0';
+                char key[96];
+                uwp_title_key(stem, key, sizeof key);
+                if (key[0]) add_win_alias(a, key);
+            }
+        }
+        while (*p == L' ' || *p == L'\t' || *p == L',' || *p == L'"' || *p == L'\'') p++;
+    }
+}
+
 static int add_win_app_named(WinApp *apps, int *count, const wchar_t *exe, const wchar_t *args,
                              const wchar_t *name, const char *stem_hint) {
     if (!apps || !count || *count >= BD_MAX_APPS || !exe || !exe[0]) return 0;
@@ -989,6 +1123,7 @@ static int add_win_app_named(WinApp *apps, int *count, const wchar_t *exe, const
     char key[96];
     make_class_key(exe, key, sizeof key);
     StringCchCopyA(a->class_key, sizeof a->class_key, key);
+    StringCchCopyA(a->aliases, sizeof a->aliases, key);
     (*count)++;
     return 1;
 }
@@ -1221,7 +1356,14 @@ static void scan_start_dir(const wchar_t *dir, WinApp *apps, int *count, int dep
         w_copy(name, 192u, fd.cFileName);
         size_t n = wcslen(name);
         if (n > 4u && _wcsicmp(name + n - 4u, L".lnk") == 0) name[n - 4u] = L'\0';
-        add_win_app(apps, count, target, args, name);
+        if (add_win_app(apps, count, target, args, name)) {
+            WinApp *a = &apps[*count - 1];
+            w_copy(a->icon_source, 2048u, full);
+            char name_key[96];
+            uwp_title_key(name, name_key, sizeof name_key);
+            if (name_key[0]) add_win_alias(a, name_key);
+            add_arg_exe_aliases(a, args);
+        }
     } while (FindNextFileW(h, &fd));
     FindClose(h);
 }
@@ -1291,6 +1433,7 @@ static void discover_win_apps(WinApp *apps, int *count, const wchar_t *icon_dir)
                                       real_exe, 1400u)) {
                 w_copy(a->icon_exe, 1024u, real_exe);
                 make_class_key(real_exe, a->class_key, sizeof a->class_key);
+                add_win_alias(a, a->class_key);
             } else {
                 StringCchCopyA(a->class_key, sizeof a->class_key, "windowsterminal");
             }
@@ -1344,22 +1487,25 @@ int bd_win_apps(unsigned char *out, size_t cap) {
 
     ByteBuf bb = {0};
     for (int i = 0; i < count && bb.len + 1600u < cap; i++) {
-        char stem[96], name[192], cls[96], exe[3072], args[3072], icon[1024];
+        char stem[96], name[192], cls[96], exe[3072], args[3072], icon[1024], aliases[384];
         w_to_u8(apps[i].stem, stem, sizeof stem);
         w_to_u8(apps[i].name, name, sizeof name);
         StringCchCopyA(cls, sizeof cls, apps[i].class_key);
         w_to_u8(apps[i].exe, exe, sizeof exe);
         w_to_u8(apps[i].args, args, sizeof args);
+        StringCchCopyA(aliases, sizeof aliases, apps[i].aliases[0] ? apps[i].aliases : apps[i].class_key);
         sanitize_utf8(stem);
         sanitize_utf8(name);
         sanitize_utf8(cls);
         sanitize_utf8(exe);
         sanitize_utf8(args);
+        sanitize_utf8(aliases);
         if (args[0] == '\0') StringCchCopyA(args, sizeof args, "-");
         if (apps[i].icon_png[0]) {
             StringCchCopyA(icon, sizeof icon, apps[i].icon_png);
         } else {
-            const wchar_t *icon_source = apps[i].icon_exe[0] ? apps[i].icon_exe : apps[i].exe;
+            const wchar_t *icon_source = apps[i].icon_source[0] ? apps[i].icon_source
+                : (apps[i].icon_exe[0] ? apps[i].icon_exe : apps[i].exe);
             extract_icon_png_w(icon_source, icon_dir, stem, icon, sizeof icon);
         }
         sanitize_utf8(icon);
@@ -1375,6 +1521,8 @@ int bd_win_apps(unsigned char *out, size_t cap) {
         bb_append_utf8(&bb, args);
         bb_u8(&bb, '\t');
         bb_append_utf8(&bb, icon);
+        bb_u8(&bb, '\t');
+        bb_append_utf8(&bb, aliases);
         bb_u8(&bb, '\n');
     }
     size_t n = bb.len;
@@ -1384,6 +1532,114 @@ int bd_win_apps(unsigned char *out, size_t cap) {
     free(bb.data);
     free(apps);
     return (int)n;
+}
+
+static int process_aumid_w(DWORD pid, wchar_t *out, size_t cap) {
+    if (!out || cap < 2u) return 0;
+    out[0] = L'\0';
+    HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!proc) return 0;
+    typedef LONG (WINAPI *GetAumidFn)(HANDLE, UINT32 *, PWSTR);
+    GetAumidFn fn = (GetAumidFn)(void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
+                                                       "GetApplicationUserModelId");
+    int ok = 0;
+    wchar_t buf[512];
+    buf[0] = L'\0';
+    if (fn) {
+        UINT32 len = (UINT32)(sizeof(buf) / sizeof(buf[0]));
+        if (fn(proc, &len, buf) == 0 && buf[0]) {
+            w_copy(out, cap, buf);
+            ok = 1;
+        }
+    }
+    CloseHandle(proc);
+    return ok;
+}
+
+typedef struct {
+    DWORD self_pid;
+    DWORD child_pid;
+} UwpChildSearch;
+
+static BOOL CALLBACK find_uwp_core_child(HWND child, LPARAM lp) {
+    UwpChildSearch *search = (UwpChildSearch *)lp;
+    if (!search) return TRUE;
+    wchar_t cls[128];
+    cls[0] = L'\0';
+    if (!GetClassNameW(child, cls, 128)) return TRUE;
+    if (_wcsicmp(cls, L"Windows.UI.Core.CoreWindow") != 0) return TRUE;
+    DWORD pid = 0u;
+    GetWindowThreadProcessId(child, &pid);
+    if (pid != 0u && pid != search->self_pid) {
+        search->child_pid = pid;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+// Resolves the cached icon PNG for a running window. Regular windows use the actual process
+// executable; UWP frames resolve the hosted package AUMID (or host process executable) so
+// running-only apps get their correct icon even when no Start Menu row matches their class key.
+int bd_win_window_icon(uint64_t win, unsigned char *out, size_t cap) {
+    if (!out || cap < 2u) return 0;
+    out[0] = '\0';
+    HWND h = (HWND)(uintptr_t)win;
+    if (!h || !IsWindow(h)) return 0;
+    wchar_t icon_dir[1024];
+    ensure_icon_dir_w(icon_dir, 1024u);
+    DWORD pid = 0u;
+    GetWindowThreadProcessId(h, &pid);
+    if (pid == 0u) return 0;
+    wchar_t wcls[128];
+    wcls[0] = L'\0';
+    GetClassNameW(h, wcls, 128);
+    if (_wcsicmp(wcls, L"ApplicationFrameWindow") == 0
+        || _wcsicmp(wcls, L"Windows.UI.Core.CoreWindow") == 0) {
+        DWORD child_pid = pid;
+        if (_wcsicmp(wcls, L"ApplicationFrameWindow") == 0) {
+            UwpChildSearch search = { .self_pid = GetCurrentProcessId(), .child_pid = 0u };
+            EnumChildWindows(h, find_uwp_core_child, (LPARAM)&search);
+            child_pid = search.child_pid;
+        }
+        if (child_pid == 0u) return 0;
+        wchar_t aumid[512];
+        if (process_aumid_w(child_pid, aumid, 512u)) {
+            char akey[96];
+            uwp_title_key(aumid, akey, sizeof akey);
+            char icon_path[1024];
+            if (extract_aumid_icon_png_w(aumid, icon_dir, akey[0] ? akey : "uwp",
+                                         icon_path, sizeof icon_path)) {
+                size_t len = strlen(icon_path);
+                if (len + 1u <= cap) {
+                    memcpy(out, icon_path, len + 1u);
+                    return (int)len;
+                }
+            }
+        }
+        wchar_t child_exe[2048];
+        char child_key[96];
+        if (process_exe_key(child_pid, child_key, sizeof child_key, child_exe, 2048u)
+            && child_key[0] && child_exe[0]) {
+            char icon_path[1024];
+            if (extract_icon_png_w(child_exe, icon_dir, child_key, icon_path, sizeof icon_path)) {
+                size_t len = strlen(icon_path);
+                if (len + 1u <= cap) {
+                    memcpy(out, icon_path, len + 1u);
+                    return (int)len;
+                }
+            }
+        }
+        return 0;
+    }
+    char key[96];
+    wchar_t exe[2048];
+    if (!process_exe_key(pid, key, sizeof key, exe, 2048u) || !key[0] || !exe[0]) return 0;
+    char icon_path[1024];
+    if (!extract_icon_png_w(exe, icon_dir, key, icon_path, sizeof icon_path)) return 0;
+    size_t len = strlen(icon_path);
+    if (len + 1u > cap) return 0;
+    memcpy(out, icon_path, len + 1u);
+    return (int)len;
 }
 
 /* -------------------------------------------------------------------------- */

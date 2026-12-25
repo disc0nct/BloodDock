@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.3.3" date="2026-12-25">
+      <description>
+        <p>Running apps resolve their icons from the real process/UWP package and Start Menu shortcuts, and DirectComposition panels render smooth antialiased rounded dock borders.</p>
+      </description>
+    </release>
     <release version="1.3.2" date="2026-12-25">
       <description>
         <p>Syncs Linux and Windows code paths: reusable WGPU image textures, workspace-only overlap filtering parity, live Windows smoke test in CI, and stricter link/smoke parity checks.</p>

@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.3] - 2026-12-25
+
+### Fixed
+
+- Windows running apps now resolve their icons from the real window/process: regular windows extract the icon from the actual executable, UWP `ApplicationFrameWindow`/`CoreWindow` hosts resolve the hosted package AUMID (with a hosted-process exe fallback), and cached icons use a new `icon-*.png` cache filename so stale wrong icons are regenerated on first launch.
+- Windows Start Menu shortcuts now extract icons from the shortcut itself (honoring custom shortcut icon locations) instead of the target executable, normalize executable keys (for example `Riot Client.exe` -> `riot_client`), and carry extra aliases for shortcut display names and executable arguments so running-only and pinned apps match their rows.
+- Windows UWP/top-level `CoreWindow` apps are no longer rejected as shell windows; shell hosts (`StartMenuExperienceHost`, `SearchHost`, `ShellExperienceHost`, `TextInputHost`, `LockApp`, `Cortana`) remain filtered.
+- Linux running-only apps with no matching desktop entry now try icon-theme lookup candidates derived from the window class (full class, dotted component, `.desktop`-stripped, and `-bin`/`.bin` wrapper names) before falling back to a monogram tile.
+- Windows dock/preview windows using DirectComposition no longer apply the 1-bit GDI `SetWindowRgn` rounded clip, so the premultiplied alpha swapchain renders the anti-aliased rounded border smoothly; fallback HWND surfaces still use the rounded region. Rounded corner hit-testing now returns `HTTRANSPARENT` so the transparent corner area passes clicks through.
+
+### Added
+
+- New `bd_win_window_icon` FFI hook (implemented on Windows, stubbed on Linux) returns the cached icon PNG path for a running window, with UTF-8 byte-length return semantics.
+- Windows app rows now include an aliases column parsed by `WinAppEntry`/`parse_win_app_line`; the Windows smoke test now accepts the DirectComposition alpha path (`mode=dcomp region=0,0,0`) or rounded-region fallback (`mode=region region=3,0,1`).
+
 ## [1.3.2] - 2026-12-25
 
 ### Fixed

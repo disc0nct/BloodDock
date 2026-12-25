@@ -43,6 +43,10 @@ int bd_win_message_box(const unsigned char *title, size_t title_len,
 }
 int bd_win_autostart_set(int enabled) { (void)enabled; return 0; }
 int bd_win_autostart_enabled(void) { return 0; }
+int bd_win_window_icon(uint64_t win, unsigned char *out, size_t cap) {
+    (void)win; (void)out; (void)cap;
+    return 0;
+}
 
 static int bd_ignore_xerror(Display *d, XErrorEvent *ev) {
     (void)d;

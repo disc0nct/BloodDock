@@ -1051,9 +1051,28 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             (void)push_event_shell(s, (HostEvent){ .kind = EV_QUIT, .t_ns = mono_ns() });
             return 0;
 
-        case WM_NCHITTEST:
+        case WM_NCHITTEST: {
             if (s->ignores_mouse) return HTTRANSPARENT;
+            int round_r = (int)(intptr_t)GetPropW(hwnd, L"BloodUiRoundRadius");
+            if (round_r > 0) {
+                POINT pt = { (short)LOWORD(lp), (short)HIWORD(lp) };
+                if (ScreenToClient(hwnd, &pt)) {
+                    RECT cr;
+                    if (GetClientRect(hwnd, &cr)) {
+                        int cw = cr.right - cr.left;
+                        int ch = cr.bottom - cr.top;
+                        if (cw > 0 && ch > 0 && round_r * 2 <= cw && round_r * 2 <= ch) {
+                            double px = (double)pt.x + 0.5, py = (double)pt.y + 0.5;
+                            double r = (double)round_r;
+                            double dx = px < r ? r - px : (px > (double)cw - r ? px - ((double)cw - r) : 0.0);
+                            double dy = py < r ? r - py : (py > (double)ch - r ? py - ((double)ch - r) : 0.0);
+                            if (dx * dx + dy * dy > r * r) return HTTRANSPARENT;
+                        }
+                    }
+                }
+            }
             return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
+        }
 
         case WM_SYSCOMMAND:
             // Suppress menu-less Alt modal freeze while preserving Alt+Space (system menu) and Alt+F4.
@@ -1733,6 +1752,7 @@ static bool init_windowed_surface(WinShell *s) {
                     s->dcomp_target = target;
                     s->dcomp_visual = visual;
                     s->uses_dcomp = true;
+                    SetPropW(hwnd, L"BloodUiDComp", (HANDLE)1);
                     dcomp_dev = NULL;
                     if (sync_dcomp_swapchain(s)) {
                         return true;

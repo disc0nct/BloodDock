@@ -89,6 +89,18 @@ test "running app class fallback names and ignored shells" {
     assert !is_ignored_class("gedit.Gedit")
 }
 
+test "running icon candidates cover class, dotted, desktop and wrapper names" {
+    let nautilus = running_icon_candidates("org.gnome.Nautilus")
+    assert nautilus.contains("org.gnome.Nautilus") && nautilus.contains("org.gnome.nautilus")
+    assert nautilus.contains("Nautilus") && nautilus.contains("nautilus")
+    let wrapper = running_icon_candidates("firefox-bin")
+    assert wrapper.contains("firefox-bin") && wrapper.contains("firefox")
+    let desktop = running_icon_candidates("org.xfce.Thunar.desktop")
+    assert desktop.contains("org.xfce.Thunar") && desktop.contains("org.xfce.thunar")
+    assert desktop.contains("Thunar") && desktop.contains("thunar")
+    assert running_icon_candidates("   ").len() == 0u64
+}
+
 test "process names match aliases only as whole names" {
     let aliases: Vec<str> = []
     aliases.push("firefox")
@@ -311,6 +323,14 @@ test "windows app line parsing and default pins" {
         assert a.stem == "firefox" && a.name == "Firefox"
         assert a.class_key == "firefox" && a.exe == "C:/Apps/firefox.exe"
         assert a.args == "" && a.icon_path == "C:/icons/firefox.png"
+        assert a.aliases == ["firefox"]
+    } else {
+        assert false
+    }
+    let row = "discord\tDiscord\tupdate\tC:/Apps/Discord/Update.exe\t--processStart Discord.exe\tC:/icons/discord.png\tupdate, discord"
+    if parse_win_app_line(row) is .Some(a) {
+        assert a.stem == "discord" && a.class_key == "update"
+        assert a.aliases == ["update", "discord"]
     } else {
         assert false
     }
