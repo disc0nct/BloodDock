@@ -21,7 +21,7 @@ if ($Uninstall) {
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 $exe = Join-Path $Source "BloodDock.exe"
 if (-not (Test-Path $exe)) {
-    $exe = Join-Path $Source "BloodDock-1.1.0-windows-x64\BloodDock.exe"
+    $exe = Join-Path $Source "BloodDock-1.2.0-windows-x64\BloodDock.exe"
 }
 if (-not (Test-Path $exe)) {
     Write-Error "BloodDock.exe not found beside this script. Extract the release ZIP first."

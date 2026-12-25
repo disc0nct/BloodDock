@@ -15,7 +15,7 @@ blood build blooddock.main -o BloodDock --release
 `blood check` and `blood test` can be slow under emulated environments; a passing test summary looks like:
 
 ```text
-ok listed=0 picked=23 executed=23 passed=23 failed=0 skipped=0 refused=0
+ok listed=0 picked=25 executed=25 passed=25 failed=0 skipped=0 refused=0
 ```
 
 Run `./install.sh` to expose a source build in the desktop menu and `~/.local/bin/BloodDock`.
@@ -36,6 +36,7 @@ Run `./install.sh` to expose a source build in the desktop menu and `~/.local/bi
 - updater version comparison, release metadata parsing, checksum parsing, and package-kind choice
 - hide-delay nanosecond conversion
 - autostart desktop-entry generation and enabled-state parsing
+- hover-preview dwell timing, active/first window selection, and four-edge card placement/clamping
 
 Keep new pure logic in `dock_settings.blood` or `dock_model.blood` so it can be unit-tested. UI and X11 behavior are validated with a virtual X server:
 
@@ -45,7 +46,7 @@ DISPLAY=:99 xfwm4 --compositor=off &
 env DISPLAY=:99 XDG_CONFIG_HOME=/tmp/blooddock-test ./run.sh
 ```
 
-Useful checks in the virtual display: placement on all four edges, hide/show animation progress and overshoot, auto-hide delay and trigger widths, vertical action strip width (`144 px` when open), workspace filtering across EWMH desktops, dock-size/auto-fit geometry, Preferences live preview, and updater check/download flow against a local fixture server with a fake `pkexec` in `PATH`.
+Useful checks in the virtual display: placement on all four edges, hide/show animation progress and overshoot, auto-hide delay and trigger widths, vertical action strip width (`144 px` when open), workspace filtering across EWMH desktops, dock-size/auto-fit geometry, Preferences live preview, hover-preview dwell/card placement across all four edges, and updater check/download flow against a local fixture server with a fake `pkexec` in `PATH`.
 
 ## Adding a setting
 
@@ -61,7 +62,7 @@ Useful checks in the virtual display: placement on all four edges, hide/show ani
 - Add the message to `Msg` in `main.blood`.
 - Handle it in `on()`; avoid doing native/IO work there unless needed.
 - For runner/native work, set a State flag in `on()` and process it in the post-turn loop in `main()`.
-- Declare repeating timers in `shell()` only while their feature is active (as with `autohide` and `anim`) so idle turns stay cheap.
+- Declare repeating timers in `shell()` only while their feature is active (as with `autohide`, `anim`, and the 50 ms `preview` tick used only while hovering or previewing) so idle turns stay cheap.
 
 ## Native helper changes
 
@@ -77,6 +78,8 @@ source dev-env.sh
 ```
 
 `bd_query` output is line-oriented (`A <hex>` and `W <hex> <instance.class>`); preserve this format when extending runtime parsing.
+
+Hover-preview native hooks are `bd_place_preview` (move/shape/raise and click-through the borderless preview window), `bd_preview_title` (UTF-8 window title), and `bd_preview_capture` (RGBA thumbnail of a window drawable). `bd_place_preview` must never activate the window; on X11 it applies an empty `ShapeInput` region and on Windows the UI host sets `WS_EX_TRANSPARENT`/no-activate for the preview panel.
 
 ## Windows 11 build
 

@@ -41,7 +41,12 @@
 
 #define BD_TITLE L"BloodDock"
 #define BD_SETTINGS_TITLE L"BloodDock Settings"
+#define BD_PREVIEW_TITLE L"BloodDock Preview"
 #define BD_MAX_APPS 256
+
+#ifndef PW_RENDERFULLCONTENT
+#define PW_RENDERFULLCONTENT 0x00000002u
+#endif
 
 typedef struct {
     wchar_t stem[96];
@@ -1103,6 +1108,142 @@ int bd_win_launch_file(void) {
     u8_to_w(args_u8, args_w, 2048u);
     HINSTANCE r = ShellExecuteW(NULL, L"open", exe_w, args_w[0] ? args_w : NULL, NULL, SW_SHOWNORMAL);
     return ((INT_PTR)r > 32) ? 1 : 0;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Hover window preview                                                       */
+/* -------------------------------------------------------------------------- */
+
+int bd_place_preview(int x, int y, int w, int h, int r) {
+    HWND hw = FindWindowW(L"BloodUiWindowClass", BD_PREVIEW_TITLE);
+    if (!hw) hw = FindWindowW(NULL, BD_PREVIEW_TITLE);
+    if (!hw) return 0;
+    float s = win_scale(hw);
+    int px = (int)lroundf((float)x * s);
+    int py = (int)lroundf((float)y * s);
+    BOOL ok = SetWindowPos(hw, HWND_TOPMOST, px, py, 0, 0,
+                           SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (w > 0 && h > 0) (void)bd_shape((uint64_t)(uintptr_t)hw, w, h, r);
+    return ok ? 1 : 0;
+}
+
+int bd_preview_title(uint64_t win, char *out, size_t cap) {
+    if (!out || cap == 0u) return 0;
+    out[0] = '\0';
+    HWND h = (HWND)(uintptr_t)win;
+    if (!h || !IsWindow(h)) return 0;
+    wchar_t wbuf[512];
+    int wn = GetWindowTextW(h, wbuf, 512);
+    if (wn <= 0) return 0;
+    char u8[2048];
+    w_to_u8(wbuf, u8, sizeof u8);
+    sanitize_utf8(u8);
+    char *s = u8;
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
+    size_t len = strlen(s);
+    while (len > 0u && (s[len - 1u] == ' ' || s[len - 1u] == '\t' || s[len - 1u] == '\r' || s[len - 1u] == '\n')) len--;
+    if (len >= cap) len = cap - 1u;
+    memcpy(out, s, len);
+    out[len] = '\0';
+    return (int)len;
+}
+
+int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w64, uint64_t h64) {
+    if (!out || win == 0u || w64 == 0u || h64 == 0u || w64 > 1024u || h64 > 1024u) return 0;
+    int tw = (int)w64;
+    int th = (int)h64;
+    size_t need = (size_t)tw * (size_t)th * 4u;
+    if (cap < need) return 0;
+    HWND h = (HWND)(uintptr_t)win;
+    if (!h || !IsWindow(h) || !IsWindowVisible(h) || IsIconic(h) || window_is_cloaked(h)) return 0;
+    RECT wr;
+    if (!GetWindowRect(h, &wr)) return 0;
+    int ww = wr.right - wr.left;
+    int wh = wr.bottom - wr.top;
+    if (ww <= 0 || wh <= 0) return 0;
+    for (size_t i = 0u; i < (size_t)tw * (size_t)th; i++) {
+        out[i * 4u] = 10u;
+        out[i * 4u + 1u] = 12u;
+        out[i * 4u + 2u] = 18u;
+        out[i * 4u + 3u] = 255u;
+    }
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = tw;
+    bi.bmiHeader.biHeight = -th;
+    bi.bmiHeader.biPlanes = 1u;
+    bi.bmiHeader.biBitCount = 32u;
+    bi.bmiHeader.biCompression = BI_RGB;
+    HDC screen = GetDC(NULL);
+    if (!screen) return 0;
+    HDC tdc = CreateCompatibleDC(screen);
+    void *bits = NULL;
+    HBITMAP tbmp = tdc ? CreateDIBSection(tdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0u) : NULL;
+    if (!tdc || !tbmp || !bits) {
+        if (tbmp) DeleteObject(tbmp);
+        if (tdc) DeleteDC(tdc);
+        ReleaseDC(NULL, screen);
+        return 0;
+    }
+    HGDIOBJ oldt = SelectObject(tdc, tbmp);
+    RECT dest = {0, 0, tw, th};
+    HBRUSH bgbr = CreateSolidBrush(RGB(10, 11, 18));
+    if (bgbr) { FillRect(tdc, &dest, bgbr); DeleteObject(bgbr); }
+    double sxf = (double)tw / (double)ww;
+    double syf = (double)th / (double)wh;
+    double fits = sxf < syf ? sxf : syf;
+    int fw = (int)lround((double)ww * fits);
+    int fh = (int)lround((double)wh * fits);
+    if (fw < 1) fw = 1;
+    if (fh < 1) fh = 1;
+    if (fw > tw) fw = tw;
+    if (fh > th) fh = th;
+    int ox = (tw - fw) / 2;
+    int oy = (th - fh) / 2;
+    int got = 0;
+    HDC sdc = CreateCompatibleDC(screen);
+    HBITMAP sbmp = sdc ? CreateCompatibleBitmap(screen, ww, wh) : NULL;
+    if (sdc && sbmp) {
+        HGDIOBJ olds = SelectObject(sdc, sbmp);
+        RECT sr = {0, 0, ww, wh};
+        HBRUSH sbg = CreateSolidBrush(RGB(10, 11, 18));
+        if (sbg) { FillRect(sdc, &sr, sbg); DeleteObject(sbg); }
+        BOOL pw = PrintWindow(h, sdc, PW_RENDERFULLCONTENT);
+        if (!pw) pw = PrintWindow(h, sdc, 0u);
+        if (pw) {
+            SetStretchBltMode(tdc, HALFTONE);
+            SetBrushOrgEx(tdc, 0, 0, NULL);
+            if (StretchBlt(tdc, ox, oy, fw, fh, sdc, 0, 0, ww, wh, SRCCOPY)) got = 1;
+        }
+        SelectObject(sdc, olds);
+        DeleteObject(sbmp);
+    }
+    if (sdc) DeleteDC(sdc);
+    if (!got) {
+        HDC wdc = GetWindowDC(h);
+        if (wdc) {
+            SetStretchBltMode(tdc, HALFTONE);
+            SetBrushOrgEx(tdc, 0, 0, NULL);
+            if (StretchBlt(tdc, ox, oy, fw, fh, wdc, 0, 0, ww, wh, SRCCOPY)) got = 1;
+            ReleaseDC(h, wdc);
+        }
+    }
+    if (got) {
+        const unsigned char *p = (const unsigned char *)bits;
+        for (size_t i = 0u; i < (size_t)tw * (size_t)th; i++) {
+            size_t di = i * 4u;
+            out[di] = p[di + 2u];
+            out[di + 1u] = p[di + 1u];
+            out[di + 2u] = p[di];
+            out[di + 3u] = 255u;
+        }
+    }
+    SelectObject(tdc, oldt);
+    DeleteObject(tbmp);
+    DeleteDC(tdc);
+    ReleaseDC(NULL, screen);
+    return got ? 1 : 0;
 }
 
 /* Updater workers are implemented in phase 2 for native Windows packaging. */

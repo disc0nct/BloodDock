@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.2.0" date="2026-12-25">
+      <description>
+        <p>Hover window previews: a click-through, non-activating card with a live thumbnail, app name, and window title.</p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-24">
       <description>
         <p>Right-click Pin action for running unpinned apps; persisted to apps.conf and moved into the pinned section.</p>

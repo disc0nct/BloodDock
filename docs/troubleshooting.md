@@ -76,6 +76,20 @@ Update to the current build: vertical action menus widen the dock to `144 px` wh
 
 Preferences is positioned with EWMH `_NET_MOVERESIZE_WINDOW`. Some window managers ignore that request for certain window types; move the window manually. The dock still stays visible as a live preview regardless of position.
 
+## Hover window preview
+
+### Preview card does not appear
+
+- Rest the pointer on an icon for at least **350 ms**. Moving between icons restarts the delay.
+- The preview is suppressed while the action strip, Preferences, or auto-hide is active.
+- An app with no open windows shows a **Not running**, **Running in background**, or **No open window** placeholder; a minimized or hidden window shows **Window minimized or hidden** instead of a stale image.
+
+### Thumbnail is blank, frozen, or only updates slowly
+
+- The thumbnail refreshes about four times per second by design. On Linux it captures the X11 window drawable; on non-composited X11 desktops, parts of a window covered by other windows (including the preview card itself) may show stale or dark pixels. Enabling the desktop compositor gives the cleanest capture.
+- On Windows capture is best-effort through `PrintWindow` with a screen-DC fallback. Protected/DRM windows, some UWP apps, and minimized windows may return a blank frame or placeholder.
+- The preview card is intentionally click-through and never takes focus; clicking or scrolling on it has no effect.
+
 ## Start at login
 
 ### Toggle is on, but BloodDock does not start after login

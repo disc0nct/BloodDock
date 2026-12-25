@@ -6,8 +6,8 @@ BloodDock is a single Blood application compiled to a native Linux executable wi
 
 | Path | Responsibility |
 |---|---|
-| `main.blood` | Window definitions, messages, state, dock/menu/Preferences UI, placement, auto-fit, auto-hide, animation ticks, updater UI, app actions |
-| `dock_model.blood` | Pure desktop-entry parsing, application IDs, default pins, class matching, zoom curves, shell quoting, version/updater JSON and checksum parsing |
+| `main.blood` | Window definitions, messages, state, dock/menu/Preferences/hover-preview UI, placement, auto-fit, auto-hide, animation ticks, updater UI, app actions |
+| `dock_model.blood` | Pure desktop-entry parsing, application IDs, default pins, class matching, zoom curves, shell quoting, version/updater JSON and checksum parsing, hover-preview dwell/window-choice/card-position helpers |
 | `dock_settings.blood` | `Settings` struct, clamping, parse/format, theme colors, dock geometry and split sizing, animation curves, hide-delay tick conversion |
 | `dock_runtime.blood` | Config file I/O, desktop/icon discovery and decoding, EWMH bridge FFI, running-window sync, launcher actions, autostart helpers |
 | `dock_model_tests.blood` | Pure unit tests for the model, settings, curves, geometry, and helper text |
@@ -33,10 +33,11 @@ The workspace file includes the repository root and vendored UI packages. The ve
 
 ## UI and event loop
 
-`main.blood` uses the vendored runner (`ui.app.Runner`) with two `Win` values:
+`main.blood` uses the vendored runner (`ui.app.Runner`) with three `Win` values:
 
 - `Main` — override-redirect dock window, `FloatingPanel` with `NoKey` focus
 - `Settings` — standard Preferences window, created on demand
+- `Preview` — optional borderless hover-preview card, `FloatingPanel` with `NoKey` focus and `ignores_mouse`; declared only while hovering or visible, hidden until the 350 ms dwell elapses
 
 The main function opens the runner and loops on `r.next(mut s, shell, draw, on)`.
 
@@ -44,10 +45,11 @@ The main function opens the runner and loops on `r.next(mut s, shell, draw, on)`
   - `poll` every 1000 ms → `Msg.Tick`
   - `autohide` every 60 ms while auto-hide is active → `Msg.Watch`
   - `anim` every 16 ms only while `anim_active` → `Msg.AnimTick`
+  - `preview` every 50 ms only while hovering or previewing → `Msg.PreviewTick`
   - X11 pointer fd from `bd_watch_pointer` → `Msg.Watch`
-- `draw(win, s, v)` renders the dock, action strip, or Preferences.
+- `draw(win, s, v)` renders the dock, action strip, Preferences, or hover preview.
 - `on(mut s, msg, cmds)` updates state immediately in response to UI/events.
-- The post-turn loop in `main()` performs side effects that need the runner or native display: initial placement, pending app actions, settings persistence/application, autostart writes, animated placement frames, running-window polling, auto-hide decisions, Preferences placement, and dock sizing updates.
+- The post-turn loop in `main()` performs side effects that need the runner or native display: initial placement, pending app actions, settings persistence/application, autostart writes, animated placement frames, running-window polling, auto-hide decisions, Preferences placement, dock sizing updates, and hover-preview dwell/capture/placement updates.
 
 ### Placement and edge geometry
 
@@ -86,6 +88,28 @@ Animation progress is derived from monotonic time (`ui.WindowHost.now_ns()`) rat
 `set_dock_hidden` starts a new segment from the current visual offset whenever the logical hidden target changes, so reversing mid-flight is continuous. `snap_dock_anim` applies the initial hidden/shown state at startup without animating. `place_dock` interpolates between the shown and fully hidden coordinates using `anim_offset`; while Preferences is open the dock is forced to its shown position for live preview.
 
 Idle CPU stays low because the 16 ms timer exists only while `anim_active` is true and is pruned once the curve reaches its target.
+
+### Hover window preview
+
+Hovering an icon records `hover_idx`; `update_preview` watches the pointer dwell and drives the `Preview` window.
+
+Pure helpers in `dock_model.blood`:
+
+- `preview_delay_ms()` (350 ms) and `preview_dwell_ready(now_ns, since_ns)`
+- `preview_window_choice(windows, active)` — prefers the app's active EWMH window, else its first window, else `0`
+- `preview_card_pos(...)` — positions the fixed 320×252 card 10 px above/below horizontal docks or beside vertical docks, centered on the hovered icon along the dock axis and clamped inside the visible screen with an 8 px margin
+
+State tracks the candidate icon and dwell start, whether the preview is visible, the displayed app/target window, title/placeholder text, whether a live frame exists, an uploaded `ui.ImageId`, a 160×90 capture buffer (scaled into the 296×166 card thumbnail), and the placed card origin. Moving to another icon hides the current card and restarts the dwell; leaving the dock, opening the action strip or Preferences, or hiding the dock clears it immediately. `dock_runtime.blood` keeps each app's `active_win` updated from the EWMH snapshot so the preview chooses the right window.
+
+`Preview` is declared conditionally as a `FloatingPanel` with `NoKey` focus and `ignores_mouse`, hidden until ready. The post-turn loop calls `refresh_preview` on first show and every 250 ms thereafter, replaces the uploaded 160×90 thumbnail image, and calls native `bd_place_preview` to move, shape, raise, and make the card click-through without stealing focus. Minimized/hidden windows, apps without windows, and pinned apps that are not running show placeholder text instead of a stale frame.
+
+Native capture functions:
+
+- `bd_place_preview(x, y, w, h, r)` — finds the preview window by title, applies the rounded shape and empty XShape input region, moves and raises it
+- `bd_preview_title(win, out, cap)` — reads `_NET_WM_NAME` (UTF-8) with `WM_NAME` fallback, trims controls, and returns UTF-8 bytes
+- `bd_preview_capture(win, out, cap, w, h)` — captures the X11 window drawable with `XGetImage`, aspect-fits it into the output with a dark letterbox, returns `0` for unmapped/iconic/hidden windows, and on non-composited displays reuses the previous frame where the preview card itself obscures the window
+
+On Windows the same FFI functions use topmost `SetWindowPos`/rounded region placement, `GetWindowTextW` for titles, and a best-effort `PrintWindow` capture with a screen-DC `StretchBlt` fallback.
 
 ### Auto-hide logic
 
@@ -127,6 +151,7 @@ Key functions:
 - `bd_move_raise` — positions and raises the dock window
 - `bd_shape` — clips the window to a rounded rectangle with XShape
 - `bd_place_settings` — moves the Preferences window with `_NET_MOVERESIZE_WINDOW`
+- `bd_place_preview`, `bd_preview_title`, `bd_preview_capture` — borderless hover-preview placement/click-through, UTF-8 window title lookup, and live window-drawable thumbnail capture
 - `bd_query` — snapshots `_NET_ACTIVE_WINDOW` and `_NET_CLIENT_LIST` (with ICCCM fallback), ignoring docks/desktops/toolbars/popups/skip-taskbar windows and outputting `A <active>` plus `W <window> <class>` lines
 - `bd_set_workspace_only` — toggles desktop filtering; when enabled, `bd_query` compares each window's `_NET_WM_DESKTOP` against `_NET_CURRENT_DESKTOP`, keeping sticky (`0xFFFFFFFF`) and unknown-desktop windows
 - `bd_window_overlaps` — checks whether any visible normal window on the current workspace overlaps a given root rectangle, accounting for `_NET_FRAME_EXTENTS`; used by intelligent auto-hide
@@ -144,7 +169,7 @@ Key functions:
 
 ## Windows 11 backend
 
-On Windows the UI uses the vendored `ui` Win32/DirectComposition host. `native/dock_win.c` implements all `bd_*` symbols: DPI-scaled topmost placement (`SetWindowPos`), rounded `SetWindowRgn` shape, pointer polling via `GetCursorPos`, `EnumWindows` snapshots/overlap checks, focus/minimize/close actions, Start Menu `.lnk` resolution via `IShellLinkW`, HICON-to-PNG icon caching, and `ShellExecuteW` launching via `<config>/launch.txt`. `dock_runtime.blood` branches on `OS=Windows_NT` for `%APPDATA%\blooddock` config, Windows app discovery/default pins, Startup `.cmd` autostart, and shows a preview notice instead of running the Linux package updater.
+On Windows the UI uses the vendored `ui` Win32/DirectComposition host. `native/dock_win.c` implements all `bd_*` symbols: DPI-scaled topmost placement (`SetWindowPos`), rounded `SetWindowRgn` shape, pointer polling via `GetCursorPos`, `EnumWindows` snapshots/overlap checks, focus/minimize/close actions, Start Menu `.lnk` resolution via `IShellLinkW`, HICON-to-PNG icon caching, `ShellExecuteW` launching via `<config>/launch.txt`, and best-effort hover-preview capture (`PrintWindow` with a screen-DC fallback). `dock_runtime.blood` branches on `OS=Windows_NT` for `%APPDATA%\blooddock` config, Windows app discovery/default pins, Startup `.cmd` autostart, and shows a preview notice instead of running the Linux package updater.
 
 ## Autostart
 

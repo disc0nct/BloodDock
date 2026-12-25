@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.0] - 2026-12-25
+
+### Added
+
+- Hover window previews: resting the pointer on a dock icon for 350 ms shows a borderless, click-through, non-activating preview card above/below horizontal docks or beside vertical docks. It displays a live ~4 fps thumbnail of the app's active window (falling back to its first window), the app name, and the window title. Minimized/hidden windows and apps without open windows show clear placeholders; the card hides immediately on hover-out and is suppressed for menus, Preferences, and auto-hide.
+- Native preview helpers on Linux (`bd_place_preview`, `bd_preview_title`, `bd_preview_capture` using X11 window-drawable capture) and Windows (best-effort `PrintWindow` with screen-DC fallback), plus pure preview dwell/window-choice/card-placement helpers and unit coverage.
+
+### Changed
+
+- README banner uses the hosted animated promo preview; promo media is kept outside the repository and packages.
+- README kept as a concise BloodDock overview (features, controls, platform summaries, and doc links); platform install/build/preview details live in `docs/`.
+
 ## [1.1.0] - 2026-12-24
 
 ### Added

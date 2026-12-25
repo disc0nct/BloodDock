@@ -19,7 +19,21 @@ A hairline separator appears between pinned applications and running-only applic
 | Left click | Launch the app, focus its first window, or minimize its windows if it is active and **Minimize the active app on click** is enabled |
 | Middle click | Launch a new window or instance |
 | Right click | Open the action strip for that app |
-| Hover | Continuous bell-curve magnification with springy neighbour spacing |
+| Hover | Continuous bell-curve magnification with springy neighbour spacing; rest 350 ms for a live window preview card |
+
+### Hover window previews
+
+Rest the pointer on a dock icon for about 350 ms and a rounded preview card floats above a bottom/top dock or beside a left/right dock. The card shows:
+
+- a live thumbnail (refreshed about 4 times per second) of the app's active window, falling back to its first open window
+- the app name
+- the window title
+
+If the app is pinned but not running, or has no open window, the card shows a placeholder such as **Not running** or **No open window**. A minimized or hidden window shows **Window minimized or hidden** instead of a stale thumbnail.
+
+The card is a non-activating, click-through floating panel: it never takes keyboard focus or intercepts clicks. It disappears as soon as the pointer leaves the icon, and is suppressed while the action strip, Preferences, or auto-hide is active. Moving to another icon resets the 350 ms delay.
+
+On Linux the thumbnail is captured from the X11 window drawable; on Windows it uses a best-effort Win32 window capture. Composited desktops and normal app windows give the smoothest results. See [Troubleshooting](troubleshooting.md#hover-window-preview) if a thumbnail is blank.
 
 ### App action strip
 

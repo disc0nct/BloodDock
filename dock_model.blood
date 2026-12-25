@@ -627,3 +627,67 @@ pub fn checksum_for_asset(sums: str, asset: str) -> str {
 pub fn choose_package_kind(is_deb: bool, is_rpm: bool) -> str {
     if is_deb { "deb" } else if is_rpm { "rpm" } else { "deb" }
 }
+
+/// Logical screen rectangle origin for the floating hover-preview card.
+@derive(Copy, Eq, Show)
+pub struct PreviewPos {
+    pub x: f32
+    pub y: f32
+}
+
+/// Hover dwell (milliseconds) before the window-preview card appears.
+pub fn preview_delay_ms() -> u64 { 350u64 }
+
+/// Live thumbnail refresh period (milliseconds) while the preview card is visible.
+pub fn preview_refresh_ms() -> u64 { 250u64 }
+
+/// True once `now_ns` is at least 350 ms after a non-zero hover start time.
+pub fn preview_dwell_ready(now_ns: u64, since_ns: u64) -> bool {
+    if since_ns == 0u64 || now_ns < since_ns { return false }
+    now_ns - since_ns >= preview_delay_ms() * 1_000_000u64
+}
+
+/// Picks the active window when it belongs to the app, else the first open window, else 0.
+pub fn preview_window_choice(windows: Vec<u64>, active: u64) -> u64 {
+    if active != 0u64 {
+        for i in 0..windows.len() {
+            if windows[i] == active { return active }
+        }
+    }
+    if windows.len() > 0u64 { windows[0u64] } else { 0u64 }
+}
+
+fn preview_clamp(v: f32, lo: f32, hi: f32) -> f32 {
+    if hi < lo { lo } else if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+/// Places the fixed-size preview card above/below horizontal docks or beside vertical docks,
+/// anchored to the hovered icon along the dock axis and clamped inside the visible screen.
+pub fn preview_card_pos(
+    dock_x: f32, dock_y: f32, dock_w: f32, dock_h: f32,
+    vis_x: f32, vis_y: f32, vis_w: f32, vis_h: f32,
+    position: u8, anchor_x: f32, anchor_y: f32,
+    card_w: f32, card_h: f32,
+) -> PreviewPos {
+    let gap = 10.0
+    let margin = 8.0
+    let raw_x = if position == 2u8 {
+        dock_x + dock_w + gap
+    } else if position == 3u8 {
+        dock_x - gap - card_w
+    } else {
+        anchor_x - card_w * 0.5
+    }
+    let raw_y = if position == 2u8 || position == 3u8 {
+        anchor_y - card_h * 0.5
+    } else if position == 1u8 {
+        dock_y + dock_h + gap
+    } else {
+        dock_y - gap - card_h
+    }
+    let min_x = vis_x + margin
+    let min_y = vis_y + margin
+    let max_x = vis_x + vis_w - card_w - margin
+    let max_y = vis_y + vis_h - card_h - margin
+    PreviewPos { x: preview_clamp(raw_x, min_x, max_x), y: preview_clamp(raw_y, min_y, max_y) }
+}

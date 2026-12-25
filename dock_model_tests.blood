@@ -386,3 +386,41 @@ test "dock zoom curve is local, symmetric and continuous" {
     assert dock_zoom_scale(100.0, 100.0, 48.0, 0u64) == 1.0
     assert dock_zoom_scale(100.0, 71.0, 48.0, 25u64) == dock_zoom_scale(100.0, 129.0, 48.0, 25u64)
 }
+
+test "hover window preview dwell, window choice and card placement" {
+    assert preview_delay_ms() == 350u64
+    assert preview_refresh_ms() == 250u64
+    assert !preview_dwell_ready(1_000_000_000u64, 0u64)
+    assert !preview_dwell_ready(1_349_999_999u64, 1_000_000_000u64)
+    assert preview_dwell_ready(1_350_000_000u64, 1_000_000_000u64)
+    assert !preview_dwell_ready(999_999_999u64, 1_000_000_000u64)
+
+    let wins: Vec<u64> = []
+    wins.push(0x30u64)
+    wins.push(0x10u64)
+    wins.push(0x20u64)
+    assert preview_window_choice(wins.clone(), 0x10u64) == 0x10u64
+    assert preview_window_choice(wins.clone(), 0x20u64) == 0x20u64
+    assert preview_window_choice(wins.clone(), 0x99u64) == 0x30u64
+    assert preview_window_choice(wins.clone(), 0u64) == 0x30u64
+    let none: Vec<u64> = []
+    assert preview_window_choice(none, 0x10u64) == 0u64
+
+    // Bottom dock: card centered above the hovered icon, clamped to the visible screen.
+    let bottom = preview_card_pos(500.0, 700.0, 282.0, 78.0, 0.0, 0.0, 1366.0, 768.0, 0u8, 641.0, 739.0, 320.0, 240.0)
+    assert bottom.x == 481.0 && bottom.y == 450.0
+    let left_clamp = preview_card_pos(0.0, 100.0, 100.0, 300.0, 0.0, 0.0, 1366.0, 768.0, 0u8, 40.0, 130.0, 320.0, 240.0)
+    assert left_clamp.x == 8.0 && left_clamp.y == 8.0
+    let right_clamp = preview_card_pos(300.0, 740.0, 200.0, 20.0, 0.0, 0.0, 1366.0, 768.0, 0u8, 1360.0, 750.0, 320.0, 240.0)
+    assert right_clamp.x == 1038.0 && right_clamp.y == 490.0
+
+    // Top dock places the card below the dock.
+    let top = preview_card_pos(300.0, 8.0, 400.0, 78.0, 0.0, 0.0, 1366.0, 768.0, 1u8, 1360.0, 40.0, 320.0, 240.0)
+    assert top.x == 1038.0 && top.y == 96.0
+
+    // Left dock places the card beside it on the right; right dock on the left.
+    let left_dock = preview_card_pos(8.0, 200.0, 116.0, 400.0, 0.0, 0.0, 1366.0, 768.0, 2u8, 20.0, 320.0, 320.0, 240.0)
+    assert left_dock.x == 134.0 && left_dock.y == 200.0
+    let right_dock = preview_card_pos(1240.0, 200.0, 116.0, 400.0, 0.0, 0.0, 1366.0, 768.0, 3u8, 1300.0, 10.0, 320.0, 240.0)
+    assert right_dock.x == 910.0 && right_dock.y == 8.0
+}

@@ -23,6 +23,9 @@ pub extern service X11Dock {
     fn bd_platform() -> i32 = "bd_platform";
     fn bd_win_apps(mut out: [u8]) -> i32 = "bd_win_apps";
     fn bd_win_launch_file() -> i32 = "bd_win_launch_file";
+    fn bd_place_preview(x: i32, y: i32, w: i32, h: i32, r: i32) -> i32 = "bd_place_preview";
+    fn bd_preview_title(win: u64, mut out: [u8]) -> i32 = "bd_preview_title";
+    fn bd_preview_capture(win: u64, mut out: [u8], w: u64, h: u64) -> i32 = "bd_preview_capture";
 }
 
 /// True when running on native Windows (OS env is set to Windows_NT).
@@ -31,7 +34,7 @@ pub fn os_is_windows() -> bool needs { std.sys.Env } {
 }
 
 /// Current application version shown by the updater UI.
-pub const APP_VERSION: str = "1.1.0";
+pub const APP_VERSION: str = "1.2.0";
 
 /// File locations for the dock.
 pub struct DockPaths {
@@ -48,6 +51,7 @@ pub struct DockApp {
     pub rgba: Vec<u8>
     pub tint: u8
     pub windows: Vec<u64>
+    pub active_win: u64
     pub active: bool
     pub proc_running: bool
     /// True for apps pinned in `apps.conf`; false for running-only apps shown on the dock.
@@ -587,6 +591,7 @@ fn finish_app(move e: DesktopEntry, home: str, themes: Vec<str>, pinned: bool) -
         rgba: rgba
         tint: tint
         windows: []
+        active_win: 0u64
         active: false
         proc_running: false
         pinned: pinned
@@ -743,6 +748,7 @@ fn generic_running_app(cls: str) -> DockApp {
         rgba: []
         tint: tint_index(name)
         windows: []
+        active_win: 0u64
         active: false
         proc_running: false
         pinned: false
@@ -777,18 +783,23 @@ pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland
 
     for i in 0..apps.len() {
         let nw: Vec<u64> = []
+        let na_win: u64 = 0u64
         let na = false
         for k in 0..snap.windows.len() {
             if class_matches(snap.windows[k].class, apps[i].aliases) {
                 let wid = snap.windows[k].id
                 nw.push(wid)
-                if snap.active != 0u64 && wid == snap.active { na = true }
+                if snap.active != 0u64 && wid == snap.active {
+                    na = true
+                    na_win = wid
+                }
             }
         }
         let np = if wayland && nw.is_empty() { proc_matches_any(procs, apps[i].aliases) } else { false }
-        if apps[i].windows != nw || apps[i].active != na || apps[i].proc_running != np {
+        if apps[i].windows != nw || apps[i].active_win != na_win || apps[i].active != na || apps[i].proc_running != np {
             changed = true
             apps[i].windows = nw
+            apps[i].active_win = na_win
             apps[i].active = na
             apps[i].proc_running = np
         }

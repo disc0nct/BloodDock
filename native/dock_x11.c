@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,7 @@
 #include <unistd.h>
 
 #define BD_TITLE "BloodDock"
+#define BD_PREVIEW_TITLE "BloodDock Preview"
 
 static Display *g_dpy = NULL;
 static int g_workspace_only = 0;
@@ -442,6 +444,294 @@ int bd_place_settings(int x, int y) {
     long flags = 1 | (1 << 8) | (1 << 9) | (1 << 12); // NorthWest gravity, X and Y, source=app
     bd_send_root_msg(d, w, a, flags, x, y);
     XSync(d, False);
+    return 1;
+}
+
+/// Moves and raises the borderless hover-preview window without taking focus.
+int bd_place_preview(int x, int y, int w, int h, int r) {
+    Display *d = bd_display();
+    if (!d) return 0;
+    Window root = DefaultRootWindow(d);
+    Window win = bd_search_named(d, root, BD_PREVIEW_TITLE, 4);
+    if (!win) return 0;
+    if (w > 0 && h > 0) {
+        bd_shape((unsigned long)win, w, h, r);
+        XShapeCombineMask(d, win, ShapeInput, 0, 0, None, ShapeSet);
+    }
+    XMoveWindow(d, win, x, y);
+    XRaiseWindow(d, win);
+    XFlush(d);
+    return 1;
+}
+
+static int bd_preview_sanitize(char *dst, size_t cap, const unsigned char *src, size_t n) {
+    if (!dst || cap == 0u) return 0;
+    dst[0] = '\0';
+    if (!src || n == 0u) return 0;
+    size_t start = 0u;
+    while (start < n && (src[start] == ' ' || src[start] == '\t' || src[start] == '\r' || src[start] == '\n')) start++;
+    size_t end = n;
+    while (end > start && (src[end - 1u] == ' ' || src[end - 1u] == '\t' || src[end - 1u] == '\r' || src[end - 1u] == '\n')) end--;
+    size_t w = 0u;
+    for (size_t i = start; i < end && w + 1u < cap; i++) {
+        unsigned char c = src[i];
+        if (c == 0u) break;
+        if (c < 0x20u || c == 0x7Fu) c = ' ';
+        dst[w++] = (char)c;
+    }
+    while (w > 0u && dst[w - 1u] == ' ') w--;
+    dst[w] = '\0';
+    return (int)w;
+}
+
+/// Writes the UTF-8 window title (preferring _NET_WM_NAME, falling back to WM_NAME).
+int bd_preview_title(uint64_t win, char *out, size_t cap) {
+    if (!out || cap == 0u) return 0;
+    out[0] = '\0';
+    if (win == 0u) return 0;
+    Display *d = bd_display();
+    if (!d) return 0;
+    Window w = (Window)win;
+    Atom a_name = XInternAtom(d, "_NET_WM_NAME", True);
+    Atom a_utf8 = XInternAtom(d, "UTF8_STRING", True);
+    if (a_name != None) {
+        int f = 0;
+        unsigned long n = 0;
+        unsigned char *data = bd_prop(d, w, a_name, a_utf8 != None ? a_utf8 : AnyPropertyType, &f, &n);
+        if (data) {
+            int wrote = 0;
+            if (f == 8 && n > 0u) wrote = bd_preview_sanitize(out, cap, data, (size_t)n);
+            XFree(data);
+            if (wrote > 0) return wrote;
+        }
+    }
+    char *name = NULL;
+    if (XFetchName(d, w, &name) && name) {
+        int wrote = bd_preview_sanitize(out, cap, (const unsigned char *)name, strlen(name));
+        XFree(name);
+        if (wrote > 0) return wrote;
+    }
+    out[0] = '\0';
+    return 0;
+}
+
+static int bd_preview_chan(unsigned long pixel, unsigned long mask) {
+    if (mask == 0u) return 0;
+    unsigned long m = mask;
+    unsigned shift = 0u;
+    while ((m & 1u) == 0u && m != 0u) { m >>= 1; shift++; }
+    if (m == 0u) return 0;
+    unsigned long v = (pixel & mask) >> shift;
+    if (v > m) v = m;
+    return (int)((v * 255u) / m);
+}
+
+static void bd_preview_rgb(XImage *im, unsigned long pixel, int *r, int *g, int *b) {
+    *r = bd_preview_chan(pixel, im->red_mask);
+    *g = bd_preview_chan(pixel, im->green_mask);
+    *b = bd_preview_chan(pixel, im->blue_mask);
+}
+
+static unsigned char *g_preview_prev = NULL;
+static size_t g_preview_prev_cap = 0u;
+static uint64_t g_preview_prev_win = 0u;
+static int g_preview_prev_tw = 0;
+static int g_preview_prev_th = 0;
+static int g_preview_prev_cw = 0;
+static int g_preview_prev_ch = 0;
+
+/// Fills `out` (RGBA8, w*h*4) with an aspect-fit thumbnail of the window drawable.
+/// Returns 1 when the window is viewable and captured, 0 when minimized/hidden/gone.
+int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w64, uint64_t h64) {
+    if (!out || win == 0u || w64 == 0u || h64 == 0u || w64 > 1024u || h64 > 1024u) return 0;
+    int tw = (int)w64;
+    int th = (int)h64;
+    size_t need = (size_t)tw * (size_t)th * 4u;
+    if (cap < need) return 0;
+    Display *d = bd_display();
+    if (!d) return 0;
+    Window root = DefaultRootWindow(d);
+    Window w = (Window)win;
+    XWindowAttributes wa;
+    if (!XGetWindowAttributes(d, w, &wa)) return 0;
+    if (wa.map_state != IsViewable || wa.class != InputOutput || wa.width <= 0 || wa.height <= 0) return 0;
+    Atom a_state = XInternAtom(d, "_NET_WM_STATE", True);
+    if (a_state != None && bd_has_atom(d, w, a_state, "_NET_WM_STATE_HIDDEN")) return 0;
+    Atom a_wmstate = XInternAtom(d, "WM_STATE", True);
+    if (a_wmstate != None) {
+        int f = 0;
+        unsigned long n = 0;
+        unsigned char *data = bd_prop(d, w, a_wmstate, a_wmstate, &f, &n);
+        if (data) {
+            int iconic = 0;
+            if (f == 32 && n >= 1u && ((long *)data)[0] == IconicState) iconic = 1;
+            XFree(data);
+            if (iconic) return 0;
+        }
+    }
+    for (size_t i = 0u; i < (size_t)tw * (size_t)th; i++) {
+        out[i * 4u] = 10u;
+        out[i * 4u + 1u] = 12u;
+        out[i * 4u + 2u] = 18u;
+        out[i * 4u + 3u] = 255u;
+    }
+    int sw = wa.width;
+    int sh = wa.height;
+    int cx = 0;
+    int cy = 0;
+    int cw = sw;
+    int ch = sh;
+    uint64_t pixels = (uint64_t)sw * (uint64_t)sh;
+    const uint64_t max_pixels = 12000000u;
+    if (pixels > max_pixels) {
+        double factor = sqrt((double)max_pixels / (double)pixels);
+        cw = (int)(sw * factor);
+        ch = (int)(sh * factor);
+        if (cw < 16) cw = 16;
+        if (ch < 16) ch = 16;
+        if (cw > sw) cw = sw;
+        if (ch > sh) ch = sh;
+        cx = (sw - cw) / 2;
+        cy = (sh - ch) / 2;
+    }
+    XImage *im = XGetImage(d, w, cx, cy, (unsigned int)cw, (unsigned int)ch, AllPlanes, ZPixmap);
+    if (!im) return 0;
+    double sx = (double)tw / (double)cw;
+    double sy = (double)th / (double)ch;
+    double fit = sx < sy ? sx : sy;
+    int fw = (int)lround((double)cw * fit);
+    int fh = (int)lround((double)ch * fit);
+    if (fw < 1) fw = 1;
+    if (fh < 1) fh = 1;
+    if (fw > tw) fw = tw;
+    if (fh > th) fh = th;
+    int ox = (tw - fw) / 2;
+    int oy = (th - fh) / 2;
+    for (int y = 0; y < fh; y++) {
+        double fy0 = (double)y * (double)ch / (double)fh;
+        double fy1 = (double)(y + 1) * (double)ch / (double)fh;
+        int y0 = (int)floor(fy0);
+        int y1 = (int)ceil(fy1);
+        if (y1 <= y0) y1 = y0 + 1;
+        if (y0 < 0) y0 = 0;
+        if (y1 > ch) y1 = ch;
+        int ny = y1 - y0;
+        if (ny > 4) ny = 4;
+        if (ny < 1) ny = 1;
+        for (int x = 0; x < fw; x++) {
+            double fx0 = (double)x * (double)cw / (double)fw;
+            double fx1 = (double)(x + 1) * (double)cw / (double)fw;
+            int x0 = (int)floor(fx0);
+            int x1 = (int)ceil(fx1);
+            if (x1 <= x0) x1 = x0 + 1;
+            if (x0 < 0) x0 = 0;
+            if (x1 > cw) x1 = cw;
+            int nx = x1 - x0;
+            if (nx > 4) nx = 4;
+            if (nx < 1) nx = 1;
+            long sum_r = 0;
+            long sum_g = 0;
+            long sum_b = 0;
+            long cnt = 0;
+            for (int syi = 0; syi < ny; syi++) {
+                int py = y0 + (int)(((long)syi * (long)(y1 - y0) + ny / 2) / ny);
+                if (py >= ch) py = ch - 1;
+                if (py < 0) py = 0;
+                for (int sxi = 0; sxi < nx; sxi++) {
+                    int px = x0 + (int)(((long)sxi * (long)(x1 - x0) + nx / 2) / nx);
+                    if (px >= cw) px = cw - 1;
+                    if (px < 0) px = 0;
+                    unsigned long pix = XGetPixel(im, px, py);
+                    int rr = 0;
+                    int gg = 0;
+                    int bb = 0;
+                    bd_preview_rgb(im, pix, &rr, &gg, &bb);
+                    sum_r += rr;
+                    sum_g += gg;
+                    sum_b += bb;
+                    cnt++;
+                }
+            }
+            size_t oi = ((size_t)(oy + y) * (size_t)tw + (size_t)(ox + x)) * 4u;
+            out[oi] = (unsigned char)(sum_r / cnt);
+            out[oi + 1u] = (unsigned char)(sum_g / cnt);
+            out[oi + 2u] = (unsigned char)(sum_b / cnt);
+            out[oi + 3u] = 255u;
+        }
+    }
+    // Without a compositor, XGetImage on an obscured window returns undefined pixels where our
+    // preview card overlaps it. Keep the previous unobscured frame and reuse that region.
+    int tx = 0;
+    int ty = 0;
+    Window child = None;
+    if (XTranslateCoordinates(d, w, root, 0, 0, &tx, &ty, &child)) {
+        char cmname[32];
+        snprintf(cmname, sizeof cmname, "_NET_WM_CM_S%d", DefaultScreen(d));
+        Atom a_cm = XInternAtom(d, cmname, True);
+        Window owner = a_cm != None ? XGetSelectionOwner(d, a_cm) : None;
+        if (owner == None) {
+            Window pwin = bd_search_named(d, root, BD_PREVIEW_TITLE, 4);
+            int px = 0;
+            int py = 0;
+            if (pwin && XTranslateCoordinates(d, pwin, root, 0, 0, &px, &py, &child)) {
+                XWindowAttributes pwa;
+                if (XGetWindowAttributes(d, pwin, &pwa) && pwa.map_state == IsViewable) {
+                    int have_prev = g_preview_prev && g_preview_prev_cap >= need
+                        && g_preview_prev_win == win && g_preview_prev_tw == tw && g_preview_prev_th == th
+                        && g_preview_prev_cw == cw && g_preview_prev_ch == ch;
+                    int sx0 = tx + cx;
+                    int sy0 = ty + cy;
+                    int sx1 = sx0 + cw;
+                    int sy1 = sy0 + ch;
+                    int ix0 = px > sx0 ? px : sx0;
+                    int iy0 = py > sy0 ? py : sy0;
+                    int px1 = px + pwa.width;
+                    int py1 = py + pwa.height;
+                    int ix1 = px1 < sx1 ? px1 : sx1;
+                    int iy1 = py1 < sy1 ? py1 : sy1;
+                    if (have_prev && ix1 > ix0 && iy1 > iy0) {
+                        double ddx = (double)fw / (double)cw;
+                        double ddy = (double)fh / (double)ch;
+                        int xd0 = ox + (int)floor((double)(ix0 - sx0) * ddx);
+                        int xd1 = ox + (int)ceil((double)(ix1 - sx0) * ddx);
+                        int yd0 = oy + (int)floor((double)(iy0 - sy0) * ddy);
+                        int yd1 = oy + (int)ceil((double)(iy1 - sy0) * ddy);
+                        if (xd0 < ox) xd0 = ox;
+                        if (xd1 > ox + fw) xd1 = ox + fw;
+                        if (yd0 < oy) yd0 = oy;
+                        if (yd1 > oy + fh) yd1 = oy + fh;
+                        for (int y = yd0; y < yd1; y++) {
+                            for (int x = xd0; x < xd1; x++) {
+                                size_t di = ((size_t)y * (size_t)tw + (size_t)x) * 4u;
+                                out[di] = g_preview_prev[di];
+                                out[di + 1u] = g_preview_prev[di + 1u];
+                                out[di + 2u] = g_preview_prev[di + 2u];
+                                out[di + 3u] = 255u;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (g_preview_prev_cap < need) {
+        unsigned char *grown = (unsigned char *)realloc(g_preview_prev, need);
+        if (grown) {
+            g_preview_prev = grown;
+            g_preview_prev_cap = need;
+        }
+    }
+    if (g_preview_prev && g_preview_prev_cap >= need) {
+        memcpy(g_preview_prev, out, need);
+        g_preview_prev_win = win;
+        g_preview_prev_tw = tw;
+        g_preview_prev_th = th;
+        g_preview_prev_cw = cw;
+        g_preview_prev_ch = ch;
+    } else {
+        g_preview_prev_win = 0u;
+    }
+    XDestroyImage(im);
     return 1;
 }
 

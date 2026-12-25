@@ -1,6 +1,6 @@
 # BloodDock Documentation
 
-BloodDock is a slim, fast Linux application dock built in Blood with a native X11/EWMH helper. The main [README](../README.md) is the short project overview; this directory contains the complete documentation.
+BloodDock is a slim, fast application dock for Linux desktops and Windows 11, built in Blood with native X11/EWMH and Win32/D3D12 backends. The main [README](../README.md) is the short project overview; this directory contains the complete documentation.
 
 ## Start here
 
@@ -38,10 +38,11 @@ Open Preferences by right-clicking any dock icon and choosing **Settings**.
 
 | Area | Summary |
 |---|---|
-| Platform | Linux X11 (Wayland through XWayland), EWMH-compatible window managers |
+| Platform | Linux X11 (Wayland through XWayland), Windows 11 preview (Win32/D3D12) |
 | Default theme / style | Blood / Neon |
 | Default pins | Web browser, file manager, terminal, text editor |
 | Hide/show motion | Glide, Spring, Snappy, Instant with adjustable duration |
+| Hover preview | 350 ms dwell → click-through live window thumbnail card with app name and window title |
 | Auto-hide | Full off-screen auto-hide or intelligent overlap-only auto-hide, with delay and edge trigger controls |
 | Configuration | `~/.config/blooddock/settings.conf` and `apps.conf` |
 | Packages | `.deb`, `.rpm`, and `SHA256SUMS` releases |
