@@ -202,7 +202,12 @@ static BOOL CALLBACK win_global_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx
     // Deliver repeated client clicks as WM_*BUTTONDOWN (EV_DOWN) rather than WM_*BUTTONDBLCLK.
     wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc = blood_win_wndproc;
-    wc.hInstance = GetModuleHandleW(NULL);
+    HINSTANCE inst = GetModuleHandleW(NULL);
+    wc.hInstance = inst;
+    wc.hIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                  GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);
+    wc.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                    GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
     wc.hCursor = NULL; // Managed per-window in WM_SETCURSOR
     wc.hbrBackground = NULL; // Avoid white GDI flash before first D3D12 frame
     wc.lpszClassName = L"BloodUiWindowClass";
@@ -1043,6 +1048,14 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
     }
 
     switch (msg) {
+        case WM_CREATE: {
+            HICON big_icon = (HICON)GetClassLongPtrW(hwnd, GCLP_HICON);
+            HICON small_icon = (HICON)GetClassLongPtrW(hwnd, GCLP_HICONSM);
+            if (big_icon) (void)SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)big_icon);
+            if (small_icon) (void)SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)small_icon);
+            return 0;
+        }
+
         case WM_APP_WAKE:
             ui_shell_wake_clear(&s->core.wake);
             return 0;

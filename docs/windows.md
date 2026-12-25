@@ -29,7 +29,7 @@ Or build the portable package:
 powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1
 ```
 
-This produces `dist\BloodDock-1.3.8-windows-x64.zip`. Extract it and run:
+This produces `dist\BloodDock-1.3.9-windows-x64.zip`. Extract it and run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
@@ -41,6 +41,7 @@ The installer copies the app to `%LOCALAPPDATA%\Programs\BloodDock`, creates a S
 
 - **Config:** `%APPDATA%\blooddock\settings.conf` and `apps.conf`
 - **Icons cache:** `%APPDATA%\blooddock\icons\icon-*.png` (older unprefixed cache files are ignored and regenerate on first launch)
+- **Application icon:** `BloodDock.exe` embeds the BloodDock brand icon (16-256 px ICO: BMP/DIB sizes 16-128 plus a PNG-compressed 256 px entry) as a Win32 icon resource. The Windows UI host registers its window class with the icon and applies it to each window via `WM_SETICON`, so Task Manager's Processes list, Explorer, Start Menu and uninstall shortcuts (`IconLocation`/`DisplayIcon` point at `BloodDock.exe,0`) show the BloodDock logo instead of the generic executable icon. The dock and preview floating panels have no titlebar or taskbar button but still receive the icon as their class/window icon; the Preferences window shows it in its titlebar and taskbar button.
 - **Start at login:** creates or removes `BloodDock.lnk` under `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup` through `IShellLinkW`; a legacy `BloodDock.cmd` entry is removed when toggled.
 - **Apps:** discovers Start Menu `.lnk` shortcuts, builtin File Explorer/browser/terminal/Notepad entries, and UWP/Microsoft Store apps from `AppsFolder` (`shell:AppsFolder` launch with per-item shell icons). Start Menu icons are extracted from the shortcut itself (honoring custom icon locations), builtins resolve packaged icons where needed, and UWP apps use `AppsFolder` shell icons; all are cached as PNG under `%APPDATA%\blooddock\icons`. Running-only windows resolve their icon from the actual process executable or hosted UWP package AUMID, so unknown/portable programs still get the correct icon instead of a monogram. Shortcuts keep executable, display-name, and argument aliases so pinned/running matches work even when the launcher exe differs from the app exe (for example Squirrel/Electron launchers).
 - **Windows:** `BloodDock.exe` links as a GUI-subsystem executable, so launching or double-clicking it starts the dock directly with no console/terminal window. Floating panels are created off-screen and placed explicitly by BloodDock, so the dock does not flash at the top-left corner before its first placement. Floating dock and preview panels opt out of the DWM system backdrop, so the area outside the rounded dock stays transparent instead of showing a dark rectangular fill. DirectComposition panels render through the premultiplied-alpha swapchain without a 1-bit GDI `SetWindowRgn` clip, giving a smooth anti-aliased rounded border; rounded corners still pass clicks through (`HTTRANSPARENT`), and only non-DirectComposition fallback surfaces use the rounded window region. The dock is a topmost tool window; placement, auto-hide, intelligent auto-hide, magnification, animations, app open/close fade-spring transitions, real Glass plus Solid/Outline/Neon styles, hover window previews, attention badges, Pinned Applications search, and Preferences work the same way as Linux. Intelligent auto-hide refreshes overlap state on the 60 ms watch tick; `SetWinEventHook` move/resize/show/hide/minimize/cloak/foreground/desktop notifications invalidate the cached overlap check, with the 1 s running-app poll as a fallback. Drag a pinned icon to reorder pinned apps, or use the Up/Down buttons in Preferences -> Pinned Applications. Left, middle, and right mouse buttons are forwarded by the Windows UI host; right-click opens the action strip and middle-click opens a new instance.
@@ -66,7 +67,7 @@ When testing on Windows 11, check:
 
 1. `blood check blooddock.main`, `blood test dock_model_tests.blood`, and `blood lint`.
 2. `blood build blooddock.main -o BloodDock.exe --release` succeeds.
-3. Launching `BloodDock.exe` (including double-click) starts the dock with no console window; it does not flash at the top-left corner, and the dock appears centered on the bottom edge with four default pinned icons and transparent rounded corners.
+3. Launching `BloodDock.exe` (including double-click) starts the dock with no console window; it does not flash at the top-left corner, and the dock appears centered on the bottom edge with four default pinned icons and transparent rounded corners. Task Manager -> Processes and Explorer show the BloodDock brand icon rather than the generic executable icon, and the dock/Preferences windows use the same large/small icons.
 4. Hover zoom, theme/style (Glass/Solid/Outline/Neon), Preferences including Pinned Applications search and the About tab (app/platform/license info with Updates card), and animations work; opening/closing an app fades and springs its tile.
 5. Resting the pointer on a running/open icon shows a preview card with every open window as live tiles; clicking a tile focuses that window, clicking anywhere outside the card dismisses it, moving away fades it out, and hovering a closed pinned icon shows no preview card.
 6. A flashing window (for example `FlashWindowEx`) shows a pulsing amber badge on its icon until clicked/focused.
@@ -76,6 +77,6 @@ When testing on Windows 11, check:
 10. In **Preferences → About**, **Check for updates** reaches GitHub and **Install update** downloads, verifies, replaces, and restarts from a matching release ZIP.
 11. With workspace-only filtering enabled, switch virtual desktops: running-only apps and indicators follow the current desktop, while pinned apps stay visible.
 12. Run `install-windows.ps1` from the extracted ZIP: Start Menu shortcut, `%LOCALAPPDATA%\Programs\BloodDock`, and the **BloodDock** entry in Settings → Apps appear; `install-windows.ps1 -Uninstall` removes them along with Startup entries.
-13. Run `powershell -ExecutionPolicy Bypass -File .\tests\windows_smoke.ps1 -Binary .\.windows-build\BloodDock.exe` and confirm `WINDOWS_SMOKE_OK` with `mode=dcomp region=0,0,0` (or fallback `mode=region region=3,0,1`) and duplicate-launch logging.
+13. Run `powershell -ExecutionPolicy Bypass -File .\tests\windows_smoke.ps1 -Binary .\.windows-build\BloodDock.exe` and confirm `WINDOWS_SMOKE_OK` with `mode=dcomp region=0,0,0` (or fallback `mode=region region=3,0,1`), duplicate-launch logging, `icons=1` (embedded exe icon + window class icons), and `autohide=<hide>ms/<show>ms`.
 
 Share the exact PowerShell output and any error messages when reporting issues so the Windows path can be iterated quickly.

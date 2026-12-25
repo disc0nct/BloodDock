@@ -39,6 +39,9 @@ public static class WinSmoke {
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
     [DllImport("user32.dll")] public static extern bool DestroyWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int idx);
+    [DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern uint ExtractIconEx(string file, int index, IntPtr large, IntPtr small, uint count);
+    [DllImport("user32.dll", EntryPoint="GetClassLongPtrW")] public static extern IntPtr GetClassLongPtr(IntPtr h, int idx);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr CreateWindowEx(
         uint exStyle, string className, string windowName, uint style,
         int x, int y, int w, int ht, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
@@ -81,6 +84,17 @@ public static class WinSmoke {
     }
     public static int ScreenHeight() {
         return GetSystemMetrics(1);
+    }
+    public static int IconCount(string path) {
+        return (int)ExtractIconEx(path, -1, IntPtr.Zero, IntPtr.Zero, 0);
+    }
+    public static bool WindowHasIcons(long h) {
+        IntPtr hwnd = new IntPtr(h);
+        IntPtr big = GetClassLongPtr(hwnd, -14);
+        IntPtr sm = GetClassLongPtr(hwnd, -34);
+        IntPtr wmBig = SendMessage(hwnd, 0x007F, new IntPtr(1), IntPtr.Zero);
+        IntPtr wmSm = SendMessage(hwnd, 0x007F, IntPtr.Zero, IntPtr.Zero);
+        return big != IntPtr.Zero && sm != IntPtr.Zero && wmBig != IntPtr.Zero && wmSm != IntPtr.Zero;
     }
     public static long CreateProbe() {
         IntPtr h = CreateWindowEx(
@@ -175,6 +189,9 @@ update_auto_check=false
     if (-not $rect -or $rect[0] -lt 0 -or $rect[1] -lt 0 -or $rect[2] -lt 120 -or $rect[3] -lt 30) {
         throw "BloodDock window not placed on-screen / geometry unexpected: $($rect -join ',')"
     }
+    $iconCount = [WinSmoke]::IconCount($Binary)
+    if ($iconCount -lt 1) { throw "BloodDock.exe has no embedded Win32 icon resource" }
+    if (-not [WinSmoke]::WindowHasIcons($handle)) { throw "BloodDock window class/window is missing the embedded application icon" }
 
     $shape = ""
     $mode = ""
@@ -316,7 +333,7 @@ update_auto_check=false
     [WinSmoke]::DestroyWindow([IntPtr]$probe) | Out-Null
     $probe = 0
 
-    Write-Host "WINDOWS_SMOKE_OK dock=$($rect[0]),$($rect[1]),$($rect[2])x$($rect[3]) mode=$mode region=$shape duplicate=logged autohide=${maxHide}ms/${maxShow}ms"
+    Write-Host "WINDOWS_SMOKE_OK dock=$($rect[0]),$($rect[1]),$($rect[2])x$($rect[3]) mode=$mode region=$shape duplicate=logged autohide=${maxHide}ms/${maxShow}ms icons=$iconCount"
 } catch {
     Write-Error "WINDOWS_SMOKE_FAIL: $($_.Exception.Message)"
     exit 1

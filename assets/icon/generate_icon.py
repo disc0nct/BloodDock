@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Generate the BloodDock application icon: a glossy blood drop docking into a metallic dock bar."""
 from PIL import Image, ImageDraw, ImageFilter
-import math, os
+from io import BytesIO
+import math, os, struct
 
 S = 2048  # supersampled master
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)))
@@ -208,9 +209,49 @@ def make_icon():
     d.rounded_rectangle([pad, pad, S - pad - 1, S - pad - 1], radius=r, outline=(8, 10, 18, 180), width=10)
     return rounded
 
+def ico_frames(images, sizes, bmp):
+    base = max(images, key=lambda im: im.width)
+    buf = BytesIO()
+    base.save(
+        buf, format="ICO", sizes=[(s, s) for s in sizes],
+        append_images=images, bitmap_format=("bmp" if bmp else None),
+    )
+    data = buf.getvalue()
+    count = struct.unpack_from("<H", data, 4)[0]
+    frames = []
+    for i in range(count):
+        w, h, colors, _res, planes, bits, size, off = struct.unpack_from("<BBBBHHII", data, 6 + i * 16)
+        frames.append((data[off:off + size], w, h, colors, planes or 1, bits or 32))
+    return frames
+
+
+def write_ico(images, path):
+    # BMP/DIB entries for legacy shell sizes and a PNG-compressed 256 px entry.
+    small_sizes = (16, 24, 32, 48, 64, 128)
+    frames = ico_frames([images[s] for s in small_sizes], small_sizes, True)
+    frames += ico_frames([images[256]], (256,), False)
+    frames.sort(key=lambda f: (256 if f[1] == 0 else f[1]))
+    out = BytesIO()
+    out.write(struct.pack("<HHH", 0, 1, len(frames)))
+    offset = 6 + 16 * len(frames)
+    blobs = []
+    for blob, w, h, colors, planes, bits in frames:
+        out.write(struct.pack("<BBBBHHII", w, h, colors, 0, planes, bits, len(blob), offset))
+        blobs.append(blob)
+        offset += len(blob)
+    for blob in blobs:
+        out.write(blob)
+    with open(path, "wb") as f:
+        f.write(out.getvalue())
+    print("wrote", path)
+
+
 img = make_icon()
 # Bounding crop/trim is not applied: the rounded tile keeps transparent corners.
+images = {}
 for size in (512, 256, 128, 64, 48, 32, 24, 16):
     resized = img.resize((size, size), Image.LANCZOS)
+    images[size] = resized
     resized.save(os.path.join(OUT, f"blooddock-{size}.png"))
     print("wrote", os.path.join(OUT, f"blooddock-{size}.png"))
+write_ico(images, os.path.join(OUT, "blooddock.ico"))

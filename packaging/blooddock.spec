@@ -1,5 +1,5 @@
 Name:           blooddock
-Version:        1.3.8
+Version:        1.3.9
 Release:        1
 Summary:        Sleek application dock built in Blood
 License:        MIT
@@ -71,6 +71,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
+* Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.3.9-1
+- Embed the BloodDock brand icon in the Windows executable and UI host window class, and verify it in the Windows smoke test.
+
 * Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.3.8-1
 - Add Linux and Windows smoke-test coverage for intelligent auto-hide hide/reveal timing; package with the 1.3.7 runtime fix.
 

@@ -9,6 +9,7 @@ Checks that:
 """
 from pathlib import Path
 import re
+import struct
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -124,10 +125,47 @@ def check_ci(errors):
         ("Windows native backend source", 'c_sources: ["native/dock_win.c"]' in package),
         ("shared bd_* FFI symbol filter", 'symbols: ["bd_*"]' in package),
         ("C23 flags on both link targets", package.count('"-std=c23"') >= 2),
+        ("Windows icon resource lib", '"blooddock_icon"' in package),
+        ("Windows icon lib dir", '"native"' in package[package.find("windows: Link"):]),
     ]
     for label, ok in link_checks:
         if not ok:
             errors.append(f"package.blood: missing {label}")
+
+    for rel in ("assets/icon/blooddock.ico", "assets/icon/blooddock_icon.rc", "native/blooddock_icon.lib"):
+        if not (ROOT / rel).is_file():
+            errors.append(f"{rel}: Windows icon resource file missing")
+    check_windows_icon_sync(errors)
+
+
+def check_windows_icon_sync(errors):
+    ico_path = ROOT / "assets/icon/blooddock.ico"
+    rc_path = ROOT / "assets/icon/blooddock_icon.rc"
+    res_path = ROOT / "native/blooddock_icon.lib"
+    if not (ico_path.is_file() and rc_path.is_file() and res_path.is_file()):
+        return
+    rc = rc_path.read_text(encoding="utf-8").strip()
+    if rc != '1 ICON "blooddock.ico"':
+        errors.append("assets/icon/blooddock_icon.rc: expected '1 ICON \"blooddock.ico\"'")
+    ico = ico_path.read_bytes()
+    if len(ico) < 6:
+        errors.append("assets/icon/blooddock.ico: truncated ICO header")
+        return
+    reserved, kind, count = struct.unpack_from("<HHH", ico, 0)
+    if reserved != 0 or kind != 1 or count < 1:
+        errors.append("assets/icon/blooddock.ico: invalid ICO header")
+        return
+    res = res_path.read_bytes()
+    for i in range(count):
+        off = 6 + i * 16
+        if off + 16 > len(ico):
+            errors.append("assets/icon/blooddock.ico: truncated directory")
+            return
+        size, data_off = struct.unpack_from("<II", ico, off + 8)
+        blob = ico[data_off:data_off + size]
+        if len(blob) != size or blob not in res:
+            errors.append(f"native/blooddock_icon.lib: stale icon resource (frame {i} missing from RES)")
+            return
 
 
 def main():

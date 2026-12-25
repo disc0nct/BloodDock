@@ -5,6 +5,7 @@ dist/
 *.dll
 *.pdb
 *.lib
+!native/blooddock_icon.lib
 *.exp
 *.o
 *.obj
