@@ -699,16 +699,21 @@ pub struct PreviewPos {
     pub y: f32
 }
 
-/// Hover dwell (milliseconds) before the window-preview card appears.
+/// Default hover dwell (milliseconds) before the window-preview card appears.
 pub fn preview_delay_ms() -> u64 { 350u64 }
 
 /// Live thumbnail refresh period (milliseconds) while the preview card is visible (20 fps; one tile per tick).
 pub fn preview_refresh_ms() -> u64 { 50u64 }
 
-/// True once `now_ns` is at least 350 ms after a non-zero hover start time.
-pub fn preview_dwell_ready(now_ns: u64, since_ns: u64) -> bool {
+/// True once `now_ns` is at least `delay_ms` after a non-zero hover start time.
+pub fn preview_dwell_ready_for(now_ns: u64, since_ns: u64, delay_ms: u64) -> bool {
     if since_ns == 0u64 || now_ns < since_ns { return false }
-    now_ns - since_ns >= preview_delay_ms() * 1_000_000u64
+    now_ns - since_ns >= delay_ms * 1_000_000u64
+}
+
+/// True once `now_ns` is at least the default 350 ms after a non-zero hover start time.
+pub fn preview_dwell_ready(now_ns: u64, since_ns: u64) -> bool {
+    preview_dwell_ready_for(now_ns, since_ns, preview_delay_ms())
 }
 
 /// Whether an icon is eligible for a hover preview. Closed pinned apps never show a preview card;

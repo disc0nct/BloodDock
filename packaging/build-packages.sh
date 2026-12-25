@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${VERSION:-1.3.9}"
+VERSION="${VERSION:-1.4.0}"
 RELEASE="${RELEASE:-1}"
 MAINTAINER="disc0nct <disc0nct@users.noreply.github.com>"
 
@@ -90,7 +90,8 @@ Homepage: https://github.com/disc0nct/BloodDock
 Description: sleek application dock built in Blood
  BloodDock is a slim Linux application dock with pinned and running
  applications, continuous bell-curve magnification, glowing running
- indicators, tabbed Preferences, dock styles, and full off-screen auto-hide.
+ indicators, sidebar Preferences with live preview, dock styles, and full
+ off-screen auto-hide.
 EOF
 cat > "$DEB/DEBIAN/postinst" <<'EOF'
 #!/bin/sh

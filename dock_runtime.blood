@@ -32,6 +32,7 @@ pub extern service X11Dock {
     fn bd_place_preview(x: i32, y: i32, w: i32, h: i32, r: i32) -> i32 = "bd_place_preview";
     fn bd_preview_title(win: u64, mut out: [u8]) -> i32 = "bd_preview_title";
     fn bd_preview_capture(win: u64, mut out: [u8], w: u64, h: u64) -> i32 = "bd_preview_capture";
+    fn bd_preview_prime() -> i32 = "bd_preview_prime";
 }
 
 /// True when running on native Windows (OS env is set to Windows_NT).
@@ -40,7 +41,7 @@ pub fn os_is_windows() -> bool needs { std.sys.Env } {
 }
 
 /// Current application version shown by the updater UI.
-pub const APP_VERSION: str = "1.3.9";
+pub const APP_VERSION: str = "1.4.0";
 
 /// File locations for the dock.
 pub struct DockPaths {
@@ -53,7 +54,10 @@ pub struct DockPaths {
 pub struct DockApp {
     pub entry: DesktopEntry
     pub aliases: Vec<str>
+    /// Main-window texture id for the app icon.
     pub icon: ui.ImageId
+    /// Settings-window texture id for the live preview card icon.
+    pub settings_icon: ui.ImageId
     pub rgba: Vec<u8>
     pub tint: u8
     pub windows: Vec<u64>
@@ -677,6 +681,7 @@ fn finish_app(move e: DesktopEntry, home: str, themes: Vec<str>, pinned: bool) -
         entry: e
         aliases: aliases
         icon: ui.ImageId.none()
+        settings_icon: ui.ImageId.none()
         rgba: rgba
         tint: tint
         windows: []
@@ -833,6 +838,7 @@ fn generic_running_app(cls: str) -> DockApp {
         entry: e
         aliases: aliases
         icon: ui.ImageId.none()
+        settings_icon: ui.ImageId.none()
         rgba: []
         tint: tint_index(name)
         windows: []
@@ -847,7 +853,7 @@ fn generic_running_app(cls: str) -> DockApp {
 /// Refreshes each app's EWMH windows and active flag (plus `/proc` fallback on Wayland/XWayland),
 /// discovers unpinned running apps from their windows, and drops running-only apps once closed.
 /// Returns true only when something actually changed, so idle refreshes never redraw.
-pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland: bool) -> bool needs { X11Dock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland: bool, show_unpinned: bool) -> bool needs { X11Dock, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let snap = query_snapshot()
     let procs: Vec<str> = []
     if wayland { procs = query_proc_names() }
@@ -858,6 +864,7 @@ pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland
 
     // Append unpinned running applications in first-seen order.
     for w in 0..snap.windows.len() {
+        if !show_unpinned { continue }
         let cls = snap.windows[w].class.clone()
         if is_ignored_class(cls) || apps_match_class(apps, cls) { continue }
         let found = first_available_for_class(available, cls)
@@ -925,11 +932,12 @@ pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland
         }
     }
 
-    // Running-only apps are contiguous at the tail; remove them once they stop running.
+    // Running-only apps are contiguous at the tail; remove them once they stop running
+    // (or unconditionally while unpinned running apps are hidden).
     let i = apps.len()
     while i > 0u64 {
         i -= 1u64
-        if !apps[i].pinned && apps[i].windows.len() == 0u64 && !apps[i].proc_running {
+        if !apps[i].pinned && (!show_unpinned || (apps[i].windows.len() == 0u64 && !apps[i].proc_running)) {
             let _ = try { Option<DockApp>.Some(apps.remove(i)?) } catch { NotFound {} => Option<DockApp>.None }
             changed = true
         }

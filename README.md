@@ -17,16 +17,16 @@
 - **Smart first run** — starts with your web browser, file manager, terminal, and text editor pinned.
 - **Smooth zoom** — continuous bell-curve magnification with springy neighbour spacing.
 - **Lean runtime** — event/timer-driven waits, one-tile 20 fps preview refresh, lazy preview windows, and compact GPU/font caches keep idle and active CPU/RAM low on both Linux and Windows.
-- **Hover window previews** — rest on a running or open app for 350 ms to see every open window of that app at once as live thumbnail tiles, with the app name and window titles. Click a tile to focus that window, click anywhere outside to dismiss, or move away for a smooth fade-out. Closed pinned apps do not show previews.
+- **Hover window previews** — rest on a running or open app for the configured Preview delay (350 ms default) to see every open window at once as live thumbnail tiles, with the app name and window titles. Minimized windows show their latest captured frame with a **Minimized** badge and restore on click. Click a tile to focus that window, click anywhere outside to dismiss, or move away for a smooth fade-out. Closed pinned apps do not show previews.
 - **Attention indicators** — apps whose windows request attention show a pulsing amber badge on the dock until focused (EWMH urgency on Linux, taskbar flash notifications on Windows), while app tiles fade/spring in and out as apps open and close.
+- **Deep customization** — theme, dock style, accent color (Red/Blue/Green/Amber/Violet/Rose or theme Auto), dock opacity, icon size, magnification, spacing, corner radius, dock padding, Dots/Pills indicators, pinned/running separator toggle, preview toggle/delay, unpinned-running-app visibility, workspace filter, and startup controls.
 - **Dock size + auto-fit** — adjust bar thickness with the Dock size slider; Auto-adjust size shrinks icons and spacing to stay within 90% of the screen edge.
 - **Smooth hide/show motion** — animated edge slides in Glide, Spring, Snappy, or Instant styles with adjustable duration, plus springy app-open/close icon transitions.
 - **Blood + Neon by default** — Blood, Midnight, and Graphite themes with Glass (translucent tinted glass with rim light and sheen), Solid, Outline, and Neon finishes.
-- **Tabbed Preferences** — Appearance, Behavior, Placements, Pinned Applications (with live pinned/available app search), and About (app/platform/license info plus the GitHub Release updater); the dock stays visible as a live preview.
-- **Behavior controls** — hide delay, edge trigger width, current-workspace-only running apps, and start at login.
+- **Sidebar Preferences** — Appearance, Behavior, Previews, Placements, Pinned Applications (with live pinned/available app search and counts), and About (app/platform/license info plus the GitHub Release updater); Appearance and Placements show a live dock preview and the dock stays visible while Preferences is open.
 - **About tab** — version, platform/backend, toolkit, license, project address, and the GitHub Release update controls.
 - **Built-in updater** — background GitHub Releases check, SHA256 verification, and automatic package install/restart on Linux; Windows downloads the verified portable ZIP and replaces/restarts the dock.
-- **Auto-hide** — full off-screen auto-hide, or **intelligent auto-hide** that stays visible on a clear desktop and hides only when a window overlaps the dock; pauses while Preferences is open.
+- **Auto-hide** — full off-screen auto-hide, or **intelligent auto-hide** that stays visible on a clear desktop and hides only when a window overlaps the dock; pauses while Preferences is open. Hovering an open preview card keeps the dock visible with either auto-hide mode so tiles stay clickable.
 - **Native backends** — one persistent X11/EWMH controller on Linux and a native Win32/D3D12 host on Windows 11 (preview).
 
 > Linux X11 sessions are fully supported; Wayland sessions run through XWayland. The native Windows 11 port is in preview.
@@ -36,12 +36,15 @@
 | Action | Result |
 |---|---|
 | Left click | Launch, focus, or minimize the active app |
-| Hover | Smooth bell-curve zoom; rest 350 ms on a running app for a live preview card showing all of its windows; click a window tile to focus it |
+| Hover | Smooth bell-curve zoom; rest for the configured Preview delay (350 ms default) on a running app for a live preview card showing all of its windows; click a window tile to focus/restore it (minimized windows stay previewable) |
 | Drag a pinned icon | Reorder pinned apps (also Up/Down in Preferences) |
 | Middle click | New window/instance |
 | Right click | Action strip: Open, New, Close, Pin (running apps) / Unpin (pinned apps), Settings, Quit, Back |
-| Right click → Settings | Tabbed Preferences with live dock preview |
-| Preferences → Behavior | Motion style/duration, auto-hide timing, workspace filter, start at login |
+| Right click → Settings | Sidebar Preferences with live dock preview |
+| Preferences → Appearance | Theme, dock style, accent color, opacity, icon size/magnification/spacing, corner radius, dock padding, indicators (Dots/Pills), separator toggle, auto-adjust |
+| Preferences → Behavior | Motion style/duration, auto-hide timing, show unpinned running apps, workspace filter, start at login, click behavior |
+| Preferences → Previews | Hover preview toggle and delay |
+| Preferences → Placements | Screen edge, alignment, margin |
 | Preferences → About | App/platform/license info and update checks/install |
 | Preferences → Pinned Applications | Filter pinned and available apps, add/remove, and reorder with Up/Down |
 

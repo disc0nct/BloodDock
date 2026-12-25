@@ -82,22 +82,23 @@ Update to the current build: vertical action menus widen the dock to `144 px` wh
 
 ### Settings window appears in an odd place
 
-On Linux Preferences is positioned with EWMH `_NET_MOVERESIZE_WINDOW`. Some window managers ignore that request for certain window types; move the window manually. The dock still stays visible as a live preview regardless of position. On Windows Preferences and the preview card follow the dock monitor's DPI scale.
+On Linux Preferences is positioned with EWMH `_NET_MOVERESIZE_WINDOW`. Some window managers ignore that request for certain window types; move the window manually. The dock still stays visible as a live preview regardless of position. On Windows Preferences and the preview card follow the dock monitor's DPI scale. The sidebar Preferences window's Appearance and Placements pages include a live dock preview, and the Previews page explains the auto-hide preview behavior and minimized-window frame cache.
 
 ## Hover window preview
 
 ### Preview card does not appear
 
-- Rest the pointer on an icon for at least **350 ms**. Moving between icons restarts the delay.
-- The preview is suppressed while the action strip, Preferences, or auto-hide is active. Opening or closing Preferences or the action strip clears hover state, so a preview does not reappear with the pointer elsewhere.
-- Closed pinned apps show no preview card. A running app with no open window shows **Running in background** / **No open window**; a minimized or hidden window tile shows **Minimized or hidden** instead of a stale image.
+- Rest the pointer on an icon for the configured **Preview delay** (350 ms by default) in **Preferences → Previews**. Moving between icons restarts the delay; **Show previews when hovering an app** can turn previews off entirely, and **0 ms** shows the card immediately.
+- The preview is suppressed while the action strip, Preferences, or a hidden dock is active. With classic auto-hide or intelligent auto-hide, an open preview card keeps the dock visible while the pointer is over the card, so moving from the dock icon onto the card does not hide the dock or dismiss the preview. Opening or closing Preferences or the action strip clears hover state, so a preview does not reappear with the pointer elsewhere.
+- Closed pinned apps show no preview card. A running app with no open window shows **Running in background** / **No open window**. Minimized windows are included and show their latest captured frame with a **Minimized** badge; clicking the tile restores/focuses the window. If a minimized or hidden window has no cached frame yet (for example a protected or unresponsive window), the tile falls back to **Minimized or hidden**.
 - Apps with several windows show all of their open windows at once as live thumbnail tiles; there are no paging arrows. One tile is large, and larger window counts grow columns/rows and shrink tiles to keep every window visible. Click a tile to focus that window; clicking anywhere outside the card dismisses it.
 
 ### Thumbnail is blank, frozen, or only updates slowly
 
 - Thumbnails refresh while the preview card is visible: one tile per 50 ms tick (~20 fps), rotating through the app's windows, so a single window updates at ~20 fps and many windows share the capture budget. Capture size matches the displayed tile dimensions. On Linux it captures each X11 window drawable; on non-composited X11 desktops, parts of a window covered by other windows (including the preview card itself) may show stale or dark pixels. Enabling the desktop compositor gives the cleanest capture.
-- On Windows capture is best-effort through `PrintWindow` with a screen-DC fallback. Protected/DRM windows, some UWP apps, and minimized windows may return a blank frame or placeholder.
-- The preview card is interactive without stealing focus: clicking a tile focuses that window, clicking anywhere outside the card dismisses it, and hovering the card keeps it open while you move from the dock icon. The card fades out after the pointer leaves or after focusing a window.
+- Minimized or hidden windows use a small per-window preview cache (16 entries) primed by a synchronous poll-time pass once per poll (skipped while a preview card is open) from responsive visible windows. Windows captures the foreground window first, then up to one more uncached window, skips hung windows with `IsHungAppWindow`, and bounds responsiveness checks to four 25 ms `SendMessageTimeoutW` pings per poll; Linux scans viewable EWMH client windows and prunes closed entries. A dock-triggered minimize captures a frame before minimizing. The cached frame is the last visible capture, so it may lag behind content that changed immediately before minimizing; a window minimized externally before any cache pass has no frame and falls back to **Minimized or hidden**.
+- On Windows capture is best-effort through `PrintWindow` with a screen-DC fallback. Protected/DRM windows, some UWP apps, and unresponsive or never-captured minimized windows may return a blank frame or placeholder.
+- The preview card is interactive without stealing focus: clicking a tile focuses or restores that window, clicking anywhere outside the card dismisses it, and hovering the card keeps it open while you move from the dock icon. With auto-hide or smart-hide the dock stays visible while the card is active; the card fades out after focusing a window, or after leaving both the dock and preview for the grace period.
 
 ## Start at login
 

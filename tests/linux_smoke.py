@@ -137,6 +137,14 @@ class Smoke:
             ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(XWindowAttributes),
         ]
         lib.XGetWindowAttributes.restype = ctypes.c_int
+        lib.XGetWindowProperty.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
+            ctypes.c_long, ctypes.c_long, ctypes.c_int, ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        lib.XGetWindowProperty.restype = ctypes.c_int
         lib.XGetGeometry.argtypes = [
             ctypes.c_void_p, ctypes.c_ulong,
             ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int),
@@ -158,12 +166,22 @@ class Smoke:
         lib.XInternAtom.restype = ctypes.c_ulong
         lib.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
         lib.XSendEvent.restype = ctypes.c_int
+        lib.XIconifyWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int]
+        lib.XIconifyWindow.restype = ctypes.c_int
         err_handler = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
         self._xerr_cb = err_handler(lambda _d, _e: 0)
         lib.XSetErrorHandler.argtypes = [err_handler]
         lib.XSetErrorHandler.restype = ctypes.c_void_p
         self.x11 = lib
         lib.XSetErrorHandler(self._xerr_cb)
+        xtst_name = ctypes.util.find_library("Xtst") or "libXtst.so.6"
+        try:
+            xtst = ctypes.CDLL(xtst_name)
+            xtst.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+            xtst.XTestFakeButtonEvent.restype = ctypes.c_int
+            self.xtst = xtst
+        except OSError:
+            self.fail("libXtst not found; install libxtst6 for preview click smoke coverage")
 
     def write_fixture(self):
         cfg = self.work / "config" / "blooddock"
@@ -192,32 +210,36 @@ class Smoke:
             "Terminal=false\n"
         )
         (cfg / "apps.conf").write_text(f"{closed}\n{probe}\n")
-        (cfg / "settings.conf").write_text(
+        self.cfg_dir = cfg
+        self.data_apps = data_apps
+        self.home = home
+        self.write_settings(False, True)
+
+    def write_settings(self, auto_hide, smart_hide, position=0, show_unpinned=True):
+        (self.cfg_dir / "settings.conf").write_text(
             "icon_size=48\n"
             "zoom_pct=0\n"
             "spacing=4\n"
             "radius=28\n"
             "edge_margin=4\n"
-            "position=0\n"
+            f"position={position}\n"
             "align=1\n"
             "theme_id=2\n"
             "style_id=3\n"
             "show_indicators=true\n"
             "minimize_on_click=true\n"
-            "auto_hide=false\n"
-            "smart_hide=true\n"
+            f"auto_hide={'true' if auto_hide else 'false'}\n"
+            f"smart_hide={'true' if smart_hide else 'false'}\n"
             "anim_style=3\n"
             "anim_ms=0\n"
             "hide_delay_ms=0\n"
             "edge_trigger=3\n"
             "workspace_only=false\n"
+            f"show_unpinned={'true' if show_unpinned else 'false'}\n"
             "dock_size=0\n"
             "auto_adjust=false\n"
             "update_auto_check=false\n"
         )
-        self.cfg_dir = cfg
-        self.data_apps = data_apps
-        self.home = home
 
     def start(self):
         if shutil.which("Xvfb") is None:
@@ -280,15 +302,25 @@ class Smoke:
         self.set_background()
         time.sleep(0.1)
 
-        log = open(self.work / "dock.log", "wb")
+        self.launch_dock()
+        self.wait_dock_on_screen("BloodDock did not move on-screen")
+        if os.environ.get("SMOKE_DEBUG"):
+            for w in self.list_windows():
+                g = self.geometry(w[0])
+                self.debug(f"win 0x{w[0]:x} name={w[1]!r} viewable={w[2]} geom={g and (g.x, g.y, g.w, g.h)}")
+
+    def launch_dock(self):
+        log = open(self.work / "dock.log", "ab")
         self.dock = subprocess.Popen(
-            [self.binary], env=env, stdout=log, stderr=subprocess.STDOUT,
+            [self.binary], env=self.env, stdout=log, stderr=subprocess.STDOUT,
             cwd=str(Path(self.binary).parent),
         )
         self.procs.append(self.dock)
         self.dock_win = self.wait_window("BloodDock", 8.0)
         if not self.dock_win:
             self.fail("BloodDock window did not appear")
+
+    def wait_dock_on_screen(self, fail_msg):
         # The first frame may compile WGSL shaders on software Vulkan; wait for placement.
         deadline = time.time() + 60.0
         last_g = None
@@ -296,16 +328,30 @@ class Smoke:
             if self.dock.poll() is not None:
                 self.fail(f"BloodDock exited early: {self.dock.returncode}")
             last_g = self.geometry(self.dock_win)
-            if last_g and 0 <= last_g.x < SCREEN_W and 0 <= last_g.y < SCREEN_H:
+            if last_g and 0 <= last_g.x < SCREEN_W and 0 <= last_g.y < SCREEN_H \
+                    and last_g.x + last_g.w <= SCREEN_W and last_g.y + last_g.h <= SCREEN_H:
                 break
             time.sleep(0.25)
         self.debug(f"placed geometry={last_g and (last_g.x, last_g.y, last_g.w, last_g.h)}")
-        if not last_g or not (0 <= last_g.x < SCREEN_W and 0 <= last_g.y < SCREEN_H):
-            self.fail(f"BloodDock did not move on-screen: {last_g and (last_g.x, last_g.y, last_g.w, last_g.h)}")
-        if os.environ.get("SMOKE_DEBUG"):
-            for w in self.list_windows():
-                g = self.geometry(w[0])
-                self.debug(f"win 0x{w[0]:x} name={w[1]!r} viewable={w[2]} geom={g and (g.x, g.y, g.w, g.h)}")
+        if not last_g or not (0 <= last_g.x < SCREEN_W and 0 <= last_g.y < SCREEN_H
+                              and last_g.x + last_g.w <= SCREEN_W and last_g.y + last_g.h <= SCREEN_H):
+            self.fail(f"{fail_msg}: {last_g and (last_g.x, last_g.y, last_g.w, last_g.h)}")
+
+    def stop_dock(self):
+        if self.dock and self.dock.poll() is None:
+            self.dock.terminate()
+            try:
+                self.dock.wait(timeout=2.0)
+            except Exception:
+                self.dock.kill()
+                try:
+                    self.dock.wait(timeout=1.0)
+                except Exception:
+                    pass
+        self.dock = None
+        deadline = time.time() + 2.0
+        while time.time() < deadline and self.find_window("BloodDock"):
+            time.sleep(0.05)
 
     def set_background(self):
         x = self.x11
@@ -333,6 +379,42 @@ class Smoke:
         if not self.x11.XGetWindowAttributes(self.dpy, win, ctypes.byref(attrs)):
             return False
         return attrs.map_state == 2
+
+    def active_window(self):
+        atom = self.x11.XInternAtom(self.dpy, b"_NET_ACTIVE_WINDOW", 0)
+        actual_type = ctypes.c_ulong()
+        actual_format = ctypes.c_int()
+        nitems = ctypes.c_ulong()
+        bytes_after = ctypes.c_ulong()
+        prop = ctypes.c_void_p()
+        rc = self.x11.XGetWindowProperty(
+            self.dpy, self.root, atom, 0, 1, 0, 33,
+            ctypes.byref(actual_type), ctypes.byref(actual_format),
+            ctypes.byref(nitems), ctypes.byref(bytes_after), ctypes.byref(prop),
+        )
+        if rc != 0 or not prop.value or nitems.value < 1:
+            if prop.value:
+                self.x11.XFree(prop)
+            return None
+        val = int(ctypes.cast(prop, ctypes.POINTER(ctypes.c_ulong))[0])
+        self.x11.XFree(prop)
+        return val or None
+
+    def wait_active(self, win, timeout=2.0):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.active_window() == win:
+                return True
+            time.sleep(0.05)
+        return False
+
+    def wait_not_viewable(self, win, timeout=2.0):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if not self.is_viewable(win):
+                return True
+            time.sleep(0.05)
+        return False
 
     def geometry(self, win):
         x = self.x11
@@ -426,7 +508,7 @@ class Smoke:
             time.sleep(0.005)
         return -1.0, self.geometry(self.dock_win)
 
-    def pixel(self, px, py):
+    def root_image(self):
         import struct
         if shutil.which("xwd") is None:
             self.fail("xwd not found")
@@ -453,6 +535,13 @@ class Smoke:
         ncolors = vals[19]
         if depth < 16 or bpp not in (24, 32):
             self.fail(f"unsupported xwd depth={depth} bpp={bpp}")
+        return (raw, hdr_size, ncolors, width, height, byte_order, bpp, bpl,
+                red_mask, green_mask, blue_mask)
+
+    def rgb_at(self, img, px, py):
+        raw, hdr_size, ncolors, width, height, byte_order, bpp, bpl, rm, gm, bm = img
+        if not (0 <= px < width and 0 <= py < height):
+            self.fail(f"pixel outside xwd image at {px},{py}")
         off = hdr_size + ncolors * 12 + int(py) * bpl + int(px) * (bpp // 8)
         if off + 4 > len(raw):
             self.fail(f"pixel outside xwd image at {px},{py}")
@@ -463,7 +552,46 @@ class Smoke:
             shift = (mask & -mask).bit_length() - 1
             top = mask >> shift
             return ((pix & mask) >> shift) * 255 // top
-        return (extract(red_mask), extract(green_mask), extract(blue_mask))
+        return (extract(rm), extract(gm), extract(bm))
+
+    def pixel(self, px, py):
+        return self.rgb_at(self.root_image(), px, py)
+
+    def region_stats(self, x, y, w, h, step=4):
+        img = self.root_image()
+        width, height = img[3], img[4]
+        bright = 0
+        total = 0
+        colors = set()
+        for py in range(max(0, int(y)), min(height, int(y + h)), step):
+            for px in range(max(0, int(x)), min(width, int(x + w)), step):
+                rgb = self.rgb_at(img, px, py)
+                total += 1
+                if sum(rgb) > 480:
+                    bright += 1
+                colors.add(rgb)
+        return bright, total, len(colors)
+
+    def minimize_window(self, win):
+        self.x11.XIconifyWindow(self.dpy, win, self.x11.XDefaultScreen(self.dpy))
+        self.x11.XSync(self.dpy, 0)
+
+    def click_at(self, x, y):
+        self.warp(x, y)
+        time.sleep(0.08)
+        self.xtst.XTestFakeButtonEvent(self.dpy, 1, 1, 0)
+        self.xtst.XTestFakeButtonEvent(self.dpy, 1, 0, 0)
+        self.x11.XSync(self.dpy, 0)
+
+    def preview_bright_fraction(self, pg, label):
+        # Sample the tile thumbnail area inside a single-window preview card (320x270).
+        bx, by, bw, bh = pg.x + 16, pg.y + 60, pg.w - 32, pg.h - 100
+        bright, total, distinct = self.region_stats(bx, by, bw, bh, step=4)
+        frac = bright / total if total else 0.0
+        self.debug(f"{label} preview bright={bright}/{total} ({frac:.2f}) distinct={distinct}")
+        if frac < 0.10 or distinct < 16:
+            self.fail(f"{label} preview tile looks like a placeholder: bright={frac:.2f} distinct={distinct}")
+        return frac
 
     def close(self):
         if self.dpy:
@@ -524,7 +652,8 @@ class Smoke:
         self.xterm = subprocess.Popen(
             ["xterm", "-name", "probe", "-class", "ProbeClass",
              "-T", "BloodDock Smoke Probe", "-geometry", "50x16+100+100",
-             "-e", "sleep", "20"],
+             "-bg", "white", "-fg", "black",
+             "-e", "sleep", "90"],
             env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         self.procs.append(self.xterm)
@@ -534,15 +663,23 @@ class Smoke:
             self.fail("xterm probe window did not appear")
         time.sleep(1.4)
 
-        self.debug("hover running icon")
+        # Minimize the probe before hovering so this exercises the poll-time preview cache.
+        self.debug("minimize xterm probe")
+        self.minimize_window(self.probe_win)
+        if not self.wait_not_viewable(self.probe_win):
+            self.fail("xterm probe did not minimize")
+        time.sleep(0.2)
+        self.debug("hover running icon for minimized preview")
         self.warp(cx1, cy)
-        prev = self.wait_window("BloodDock Preview", 2.0)
+        prev = self.wait_window("BloodDock Preview", 2.5)
         self.debug(f"preview_win={prev}")
         if not prev:
-            self.fail("preview did not appear for running app")
+            self.fail("preview did not appear for minimized running app")
         pg = self.geometry(prev)
         if not pg or pg.w < 250 or pg.h < 180:
             self.fail(f"bad preview geometry: {pg}")
+        time.sleep(0.5)
+        self.preview_bright_fraction(pg, "minimized")
 
         self.warp(20, 20)
         deadline = time.time() + 2.0
@@ -552,6 +689,33 @@ class Smoke:
             time.sleep(0.08)
         if self.find_window("BloodDock Preview"):
             self.fail("preview did not hide on hover-out")
+
+        self.debug("hover preview and click tile to restore minimized window")
+        self.warp(cx1, cy)
+        prev = self.wait_window("BloodDock Preview", 2.5)
+        if not prev:
+            self.fail("preview did not reappear for minimized running app")
+        pg = self.geometry(prev)
+        px = pg.x + pg.w // 2
+        py = pg.y + pg.h * 55 // 100
+        for s in range(1, 7):
+            self.warp(cx1 + (px - cx1) * s / 6, cy + (py - cy) * s / 6)
+            time.sleep(0.022)
+        time.sleep(0.35)
+        if not self.find_window("BloodDock Preview"):
+            self.fail("preview closed while hovering the card")
+        self.click_at(px, py)
+        deadline = time.time() + 2.0
+        while time.time() < deadline:
+            if not self.find_window("BloodDock Preview") and self.is_viewable(self.probe_win):
+                break
+            time.sleep(0.08)
+        if self.find_window("BloodDock Preview"):
+            self.fail("preview did not close after clicking tile")
+        if not self.is_viewable(self.probe_win):
+            self.fail("clicking minimized preview tile did not restore xterm")
+        if not self.wait_active(self.probe_win):
+            self.fail(f"clicking minimized preview tile did not focus xterm (active=0x{(self.active_window() or 0):x})")
 
         self.debug("smart auto-hide")
         probe_x = max(0, g.x - 80)
@@ -586,10 +750,88 @@ class Smoke:
         cpu_elapsed_ms = (time.monotonic() - cpu_t0) * 1000.0
         idle_cpu_pct = max(0.0, cpu1 - cpu0) / cpu_elapsed_ms * 100.0
 
+        # Right-edge classic auto-hide: previews stay interactive and keep the dock visible.
+        self.debug("right-edge auto-hide preview")
+        self.stop_dock()
+        self.write_settings(True, False, position=3, show_unpinned=False)
+        self.unpinned = subprocess.Popen(
+            ["xterm", "-name", "unpinned-probe", "-class", "UnpinnedProbeClass",
+             "-T", "BloodDock Unpinned Probe", "-geometry", "40x8+700+500",
+             "-bg", "black", "-fg", "white",
+             "-e", "sleep", "90"],
+            env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        self.procs.append(self.unpinned)
+        self.unpinned_win = self.wait_window("BloodDock Unpinned Probe", 5.0)
+        if not self.unpinned_win:
+            self.fail("unpinned xterm probe window did not appear")
+        self.launch_dock()
+        self.warp(SCREEN_W - 1, SCREEN_H // 2)
+        self.wait_dock_on_screen("right-edge auto-hide dock did not reveal")
+        time.sleep(1.4)
+        g2 = self.geometry(self.dock_win)
+        if not g2 or abs(g2.w - 80) > 1 or abs(g2.h - 152) > 1:
+            self.fail(f"right-edge dock geometry unexpected (show_unpinned=false): {g2 and (g2.x, g2.y, g2.w, g2.h)}")
+        # Re-minimize the probe so the right-edge click proves restore + focus, not just preview close.
+        self.minimize_window(self.probe_win)
+        if not self.wait_not_viewable(self.probe_win):
+            self.fail("xterm probe did not re-minimize before right-edge preview")
+        time.sleep(0.25)
+        cx2 = g2.x + 45
+        cy2 = g2.y + 107
+        self.warp(cx2, cy2)
+        prev2 = self.wait_window("BloodDock Preview", 2.5)
+        if not prev2:
+            self.fail("right-edge auto-hide preview did not appear")
+        pg2 = self.geometry(prev2)
+        if not pg2 or pg2.w < 250 or pg2.h < 180:
+            self.fail(f"bad right-edge preview geometry: {pg2}")
+        px2 = pg2.x + pg2.w // 2
+        py2 = pg2.y + pg2.h * 55 // 100
+        for s in range(1, 7):
+            self.warp(cx2 + (px2 - cx2) * s / 6, cy2 + (py2 - cy2) * s / 6)
+            time.sleep(0.022)
+        time.sleep(0.4)
+        dg2 = self.geometry(self.dock_win)
+        if not dg2 or dg2.x < 0 or dg2.x + dg2.w > SCREEN_W:
+            self.fail(f"right-edge dock hid while hovering preview: {dg2 and (dg2.x, dg2.y, dg2.w, dg2.h)}")
+        if not self.find_window("BloodDock Preview"):
+            self.fail("right-edge preview closed while hovering it with auto-hide active")
+        self.preview_bright_fraction(pg2, "right-edge auto-hide")
+        self.click_at(px2, py2)
+        deadline = time.time() + 2.0
+        while time.time() < deadline:
+            if not self.find_window("BloodDock Preview") and self.is_viewable(self.probe_win):
+                break
+            time.sleep(0.08)
+        if self.find_window("BloodDock Preview"):
+            self.fail("right-edge preview did not close after clicking tile")
+        if not self.is_viewable(self.probe_win):
+            self.fail("clicking right-edge preview tile did not restore xterm")
+        if not self.wait_active(self.probe_win):
+            self.fail(f"clicking right-edge preview tile did not focus xterm (active=0x{(self.active_window() or 0):x})")
+
+        self.debug("show_unpinned=true includes unpinned running app")
+        self.stop_dock()
+        self.write_settings(True, False, position=3, show_unpinned=True)
+        self.launch_dock()
+        self.warp(SCREEN_W - 1, SCREEN_H // 2)
+        self.wait_dock_on_screen("right-edge show_unpinned dock did not reveal")
+        deadline = time.time() + 3.0
+        g3 = None
+        while time.time() < deadline:
+            g3 = self.geometry(self.dock_win)
+            if g3 and g3.h > g2.h + 30:
+                break
+            time.sleep(0.1)
+        if not g3 or abs(g3.w - 80) > 1 or g3.h <= g2.h + 30:
+            self.fail(f"show_unpinned=true did not add the unpinned app: compact={g2 and (g2.w, g2.h)} full={g3 and (g3.w, g3.h)}")
+
         print(
             f"LINUX_SMOKE_OK dock={g.x},{g.y},{g.w}x{g.h} "
             f"corner={corner} center={center} preview={pg.w}x{pg.h} "
-            f"autohide={max_hide:.0f}ms/{max_show:.0f}ms idle_cpu={idle_cpu_pct:.2f}%"
+            f"autohide={max_hide:.0f}ms/{max_show:.0f}ms idle_cpu={idle_cpu_pct:.2f}% "
+            f"preview_right=auto-hide+minimized unpinned=excluded+included"
         )
 
 

@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.4.0] - 2026-12-26
+
+### Fixed
+
+- **Preview clicks with auto-hide:** moving the pointer from a dock icon to an open preview card no longer hides the dock or dismisses the card. Classic auto-hide and intelligent auto-hide now treat an active preview card as part of the dock keep zone while the card is open or hovered, so the dock and preview stay visible together and clicking a window tile focuses or restores that window. Clicking a tile still fades the preview away after focusing; leaving both the dock and preview dismisses them after the existing grace period.
+- **Minimized window previews:** minimized windows no longer show an empty placeholder. Both native backends keep a small per-window preview cache (up to 16 windows, canonical 296x166 frame, bilinear reuse at other tile sizes) and a poll-time cache primer runs once per running-app poll (skipped while a preview card is open): Windows captures the foreground window first, then up to one more uncached visible normal window, skipping hung windows with `IsHungAppWindow` and bounding responsiveness probes to four 25 ms `SendMessageTimeoutW` checks per poll; Linux does the same for up to two viewable EWMH client windows and prunes closed entries against `_NET_CLIENT_LIST`. `bd_minimize` seeds a frame before minimizing a visible window invoked from the dock, so dock-triggered minimizes show a cached thumbnail immediately. Minimized or hidden windows serve their cached frame with a `Minimized` badge on the tile, and clicking the tile restores/focuses the window. The new `bd_preview_prime` FFI hook is implemented in both `native/dock_win.c` and `native/dock_x11.c`.
+
+### Added
+
+- **Seven new dock customization settings** (saved to `settings.conf`, clamped, and editable in Preferences):
+  - `accent_id` (0 Auto, 1 Red, 2 Blue, 3 Green, 4 Amber, 5 Violet, 6 Rose) overrides the theme accent used by indicators and Outline/Neon dock rims.
+  - `opacity_pct` (40-100%, default 100) scales the dock surface opacity.
+  - `indicator_style` (0 Dots, 1 Pills) switches running/active indicators between glowing dots and glowing pills.
+  - `show_separator` (default true) toggles the pinned/running separator hairline.
+  - `show_previews` (default true) toggles hover window previews.
+  - `preview_delay_ms` (0-1200 ms, default 350) controls hover dwell before the preview card appears (`0` is Instant).
+  - `show_unpinned` (default true) shows or hides unpinned running apps on the dock.
+- **Redesigned Preferences:** a six-section sidebar (Appearance, Behavior, Previews, Placements, Pinned Applications, About) replaces the top tab strip; Appearance and Placements include a live dock preview card rendered with the current theme, style, accent, opacity, radius, padding, indicators and separator, using the real app icons and running/active states and scaling with icon size, magnification and spacing, with fresh icons/state on app changes; sliders show inline values, switches include descriptions, and a new Previews tab explains and controls the interactive preview behavior. The page title and subtitle follow the active section, and Pinned Applications adds pinned/available counts. The Settings window minimum width is 790 px so all controls fit without clipping.
+- **Smoke coverage:** Linux and Windows live smoke tests now verify auto-hide preview interaction, hover bridge/dock visibility, minimized-window preview thumbnails, clicking a minimized tile to restore and focus the target (including an active-window assertion on Linux), right-edge auto-hide placement with a re-minimized tile restore/focus check, and `show_unpinned` excluding an unpinned running app when false and including it when true; Linux uses `libXtst` for real click injection and both platforms run the new preview checks.
+
+### Changed
+
+- **Blood 0.0.23 toolchain:** package lock dependencies updated from Blood v0.0.22 to v0.0.23 (`blood pkg update`; `abi`/`image` commits `f3fc22cb0bea`), CI installs the v0.0.23 Linux and Windows toolchains, and local verification uses Blood 0.0.23. Blood 0.0.23's workspace cache now lives in the user cache instead of `.blood` in the checkout.
+- `dock_preview.blood` / `PreviewItem` now track a `minimized` flag so cached minimized frames show a subtle `Minimized` badge; tile focus dismissal still completes while the pointer remains over the card.
+- `refresh_running` accepts the `show_unpinned` flag and removes unpinned running apps when disabled; `preview_dwell_ready_for` accepts the configured hover delay while keeping the default 350 ms helper for callers/tests. `show_separator=false` now also omits the separator's reserved layout space and hover/preview anchor shift, and a custom accent tints running indicators as well as active indicators/rims.
+- Model tests now cover parsing/clamping/round-trips for all seven new keys plus accent names/colors, opacity scaling, indicator style names, and custom preview delays (31 tests passing).
+
 ## [1.3.9] - 2026-12-25
 
 ### Fixed

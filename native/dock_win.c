@@ -58,6 +58,8 @@
 #endif
 
 static void uwp_title_key(const wchar_t *text, char *out, size_t cap);
+static void preview_cache_remove(HWND h);
+static void preview_seed_before_minimize(HWND h);
 
 typedef struct {
     wchar_t stem[96];
@@ -557,7 +559,10 @@ static LRESULT CALLBACK shell_hook_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
                    || wp == (HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT)
                    || wp == HSHELL_WINDOWDESTROYED) {
             attention_remove(target);
-            if (wp == HSHELL_WINDOWDESTROYED) winkey_remove(target);
+            if (wp == HSHELL_WINDOWDESTROYED) {
+                winkey_remove(target);
+                preview_cache_remove(target);
+            }
         }
         return 0;
     }
@@ -829,6 +834,7 @@ int bd_focus(uint64_t win) {
 int bd_minimize(uint64_t win) {
     HWND h = (HWND)(uintptr_t)win;
     if (!h || !IsWindow(h)) return 0;
+    if (IsWindowVisible(h) && !IsIconic(h) && !window_is_cloaked(h)) preview_seed_before_minimize(h);
     ShowWindow(h, SW_MINIMIZE);
     return 1;
 }
@@ -2031,13 +2037,125 @@ static int preview_gdi_prepare_source(int ww, int wh) {
     return 1;
 }
 
-int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w64, uint64_t h64) {
-    if (!out || win == 0u || w64 == 0u || h64 == 0u || w64 > 1024u || h64 > 1024u) return 0;
-    int tw = (int)w64;
-    int th = (int)h64;
+/* -------------------------------------------------------------------------- */
+/* Preview frame cache (minimized/hidden windows keep their last visible frame) */
+/* -------------------------------------------------------------------------- */
+
+#define BD_PREVIEW_CACHE_MAX 16
+#define BD_PRIME_TW 296
+#define BD_PRIME_TH 166
+#define BD_PRIME_BUDGET 2
+
+typedef struct {
+    HWND hwnd;
+    int tw;
+    int th;
+    unsigned char *rgba;
+    ULONGLONG tick;
+} PreviewCacheEntry;
+
+static PreviewCacheEntry g_pcache[BD_PREVIEW_CACHE_MAX];
+static int g_pcache_next = 0;
+static unsigned char *g_prime_buf = NULL;
+static int g_prime_next = 0;
+static ULONGLONG g_prime_last = 0u;
+
+static void preview_cache_remove(HWND h) {
+    if (!h) return;
+    for (int i = 0; i < BD_PREVIEW_CACHE_MAX; i++) {
+        if (g_pcache[i].hwnd == h) {
+            free(g_pcache[i].rgba);
+            memset(&g_pcache[i], 0, sizeof g_pcache[i]);
+            return;
+        }
+    }
+}
+
+static ULONGLONG preview_cache_age(HWND h) {
+    if (!h) return UINT64_MAX;
+    for (int i = 0; i < BD_PREVIEW_CACHE_MAX; i++) {
+        if (g_pcache[i].hwnd == h && g_pcache[i].rgba) {
+            return GetTickCount64() - g_pcache[i].tick;
+        }
+    }
+    return UINT64_MAX;
+}
+
+static void preview_cache_store(HWND h, const unsigned char *rgba, int tw, int th) {
+    if (!h || !rgba || tw <= 0 || th <= 0) return;
     size_t need = (size_t)tw * (size_t)th * 4u;
-    if (cap < need) return 0;
-    HWND h = (HWND)(uintptr_t)win;
+    int slot = -1;
+    for (int i = 0; i < BD_PREVIEW_CACHE_MAX; i++) {
+        if (g_pcache[i].hwnd == h) { slot = i; break; }
+    }
+    if (slot < 0) {
+        for (int i = 0; i < BD_PREVIEW_CACHE_MAX; i++) {
+            if (!g_pcache[i].hwnd) { slot = i; break; }
+        }
+    }
+    if (slot < 0) {
+        slot = g_pcache_next;
+        g_pcache_next = (g_pcache_next + 1) % BD_PREVIEW_CACHE_MAX;
+    }
+    if (g_pcache[slot].hwnd == h && g_pcache[slot].tw == tw && g_pcache[slot].th == th && g_pcache[slot].rgba) {
+        memcpy(g_pcache[slot].rgba, rgba, need);
+        g_pcache[slot].tick = GetTickCount64();
+        return;
+    }
+    unsigned char *copy = (unsigned char *)malloc(need);
+    if (!copy) return;
+    memcpy(copy, rgba, need);
+    free(g_pcache[slot].rgba);
+    g_pcache[slot].hwnd = h;
+    g_pcache[slot].tw = tw;
+    g_pcache[slot].th = th;
+    g_pcache[slot].rgba = copy;
+    g_pcache[slot].tick = GetTickCount64();
+}
+
+static int preview_resample(const unsigned char *src, int sw, int sh, unsigned char *dst, int dw, int dh) {
+    if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return 0;
+    if (sw == dw && sh == dh) {
+        memcpy(dst, src, (size_t)dw * (size_t)dh * 4u);
+        return 1;
+    }
+    for (int y = 0; y < dh; y++) {
+        double fy = dh > 1 ? (double)y * (double)(sh - 1) / (double)(dh - 1) : 0.0;
+        int y0 = (int)floor(fy);
+        int y1 = y0 + 1 < sh ? y0 + 1 : y0;
+        double ty = fy - (double)y0;
+        for (int x = 0; x < dw; x++) {
+            double fx = dw > 1 ? (double)x * (double)(sw - 1) / (double)(dw - 1) : 0.0;
+            int x0 = (int)floor(fx);
+            int x1 = x0 + 1 < sw ? x0 + 1 : x0;
+            double tx = fx - (double)x0;
+            size_t i00 = ((size_t)y0 * (size_t)sw + (size_t)x0) * 4u;
+            size_t i10 = ((size_t)y0 * (size_t)sw + (size_t)x1) * 4u;
+            size_t i01 = ((size_t)y1 * (size_t)sw + (size_t)x0) * 4u;
+            size_t i11 = ((size_t)y1 * (size_t)sw + (size_t)x1) * 4u;
+            size_t di = ((size_t)y * (size_t)dw + (size_t)x) * 4u;
+            for (int c = 0; c < 3; c++) {
+                double top = src[i00 + (size_t)c] * (1.0 - tx) + src[i10 + (size_t)c] * tx;
+                double bot = src[i01 + (size_t)c] * (1.0 - tx) + src[i11 + (size_t)c] * tx;
+                dst[di + (size_t)c] = (unsigned char)(top * (1.0 - ty) + bot * ty + 0.5);
+            }
+            dst[di + 3u] = 255u;
+        }
+    }
+    return 1;
+}
+
+static int preview_cache_serve(HWND h, unsigned char *out, int tw, int th) {
+    if (!h || !out) return 0;
+    for (int i = 0; i < BD_PREVIEW_CACHE_MAX; i++) {
+        if (g_pcache[i].hwnd == h && g_pcache[i].rgba) {
+            return preview_resample(g_pcache[i].rgba, g_pcache[i].tw, g_pcache[i].th, out, tw, th);
+        }
+    }
+    return 0;
+}
+
+static int preview_capture_visible(HWND h, unsigned char *out, int tw, int th) {
     if (!h || !IsWindow(h) || !IsWindowVisible(h) || IsIconic(h) || window_is_cloaked(h)) return 0;
     RECT wr;
     if (!GetWindowRect(h, &wr)) return 0;
@@ -2091,6 +2209,120 @@ int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w6
         }
     }
     return got ? 1 : 0;
+}
+
+static void preview_seed_before_minimize(HWND h) {
+    if (!h) return;
+    if (!g_prime_buf) {
+        g_prime_buf = (unsigned char *)malloc((size_t)BD_PRIME_TW * (size_t)BD_PRIME_TH * 4u);
+        if (!g_prime_buf) return;
+    }
+    if (preview_capture_visible(h, g_prime_buf, BD_PRIME_TW, BD_PRIME_TH)) {
+        preview_cache_store(h, g_prime_buf, BD_PRIME_TW, BD_PRIME_TH);
+    }
+}
+
+int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w64, uint64_t h64) {
+    if (!out || win == 0u || w64 == 0u || h64 == 0u || w64 > 1024u || h64 > 1024u) return 0;
+    int tw = (int)w64;
+    int th = (int)h64;
+    size_t need = (size_t)tw * (size_t)th * 4u;
+    if (cap < need) return 0;
+    HWND h = (HWND)(uintptr_t)win;
+    if (!h || !IsWindow(h)) return 0;
+    if (IsWindowVisible(h) && !IsIconic(h) && !window_is_cloaked(h)) {
+        if (preview_capture_visible(h, out, tw, th)) {
+            preview_cache_store(h, out, tw, th);
+            return 1;
+        }
+    }
+    if (IsIconic(h) || window_is_cloaked(h) || !IsWindowVisible(h)) {
+        if (preview_cache_serve(h, out, tw, th)) return 2;
+    }
+    return 0;
+}
+
+typedef struct {
+    HWND items[32];
+    int n;
+    DWORD self_pid;
+} PrimeCtx;
+
+static int preview_window_responds(HWND h) {
+    DWORD_PTR result = 0u;
+    return SendMessageTimeoutW(h, WM_NULL, 0u, 0u,
+                               SMTO_ABORTIFHUNG | SMTO_BLOCK, 25u, &result) != 0u;
+}
+
+static BOOL CALLBACK preview_prime_collect(HWND h, LPARAM lp) {
+    PrimeCtx *ctx = (PrimeCtx *)lp;
+    if (!ctx || ctx->n >= 32) return FALSE;
+    DWORD pid = 0u;
+    GetWindowThreadProcessId(h, &pid);
+    if (pid == 0u || pid == ctx->self_pid) return TRUE;
+    if (!window_looks_normal(h, NULL, 0u)) return TRUE;
+    if (IsIconic(h) || window_is_cloaked(h) || IsHungAppWindow(h)) return TRUE;
+    ctx->items[ctx->n++] = h;
+    return TRUE;
+}
+
+#define BD_PRIME_PROBES 4
+
+static int preview_prime_take(HWND h, int *probes) {
+    if (!h || !probes) return 0;
+    if (*probes >= BD_PRIME_PROBES) return 0;
+    (*probes)++;
+    if (!preview_window_responds(h)) return 0;
+    if (!g_prime_buf) {
+        g_prime_buf = (unsigned char *)malloc((size_t)BD_PRIME_TW * (size_t)BD_PRIME_TH * 4u);
+        if (!g_prime_buf) return 0;
+    }
+    if (!preview_capture_visible(h, g_prime_buf, BD_PRIME_TW, BD_PRIME_TH)) return 0;
+    preview_cache_store(h, g_prime_buf, BD_PRIME_TW, BD_PRIME_TH);
+    return 1;
+}
+
+/// Captures visible normal windows into the preview cache at a small fixed size so minimized
+/// windows can still show their last visible frame. Prioritizes the foreground window, then
+/// uncached windows and finally one rotating cached window.
+int bd_preview_prime(void) {
+    ULONGLONG now = GetTickCount64();
+    if (g_prime_last != 0u && now - g_prime_last < 500u) return 0;
+    g_prime_last = now;
+    PrimeCtx ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.self_pid = GetCurrentProcessId();
+    EnumWindows(preview_prime_collect, (LPARAM)&ctx);
+    if (ctx.n == 0 || !g_prime_buf) {
+        if (!g_prime_buf) g_prime_buf = (unsigned char *)malloc((size_t)BD_PRIME_TW * (size_t)BD_PRIME_TH * 4u);
+        if (!g_prime_buf || ctx.n == 0) return 0;
+    }
+    int captured = 0;
+    int probes = 0;
+    HWND fore = GetForegroundWindow();
+    int fore_idx = -1;
+    for (int i = 0; i < ctx.n; i++) {
+        if (ctx.items[i] == fore) { fore_idx = i; break; }
+    }
+    if (fore_idx >= 0) {
+        ULONGLONG age = preview_cache_age(ctx.items[fore_idx]);
+        if (age == UINT64_MAX || age > 800u) captured += preview_prime_take(ctx.items[fore_idx], &probes);
+    }
+    for (int i = 0; i < ctx.n && captured < BD_PRIME_BUDGET && probes < BD_PRIME_PROBES; i++) {
+        if (i == fore_idx) continue;
+        if (preview_cache_age(ctx.items[i]) == UINT64_MAX) captured += preview_prime_take(ctx.items[i], &probes);
+    }
+    if (captured == 0) {
+        for (int k = 0; k < ctx.n && probes < BD_PRIME_PROBES; k++) {
+            int idx = (g_prime_next + k) % ctx.n;
+            if (preview_cache_age(ctx.items[idx]) != UINT64_MAX) {
+                captured += preview_prime_take(ctx.items[idx], &probes);
+                g_prime_next = (idx + 1) % ctx.n;
+                break;
+            }
+        }
+    }
+    return captured;
 }
 
 /* Updater workers: hidden PowerShell helpers update config-dir status files. */

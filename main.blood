@@ -44,6 +44,13 @@ enum Msg {
     SetAlign(u64)
     SetTheme(u64)
     SetStyle(u64)
+    SetAccent(u64)
+    SetOpacity(f32)
+    SetIndicatorStyle(u64)
+    ToggleSeparator
+    TogglePreviews
+    SetPreviewDelay(f32)
+    ToggleShowUnpinned
     ToggleIndicators
     ToggleMinimize
     ToggleAutoHide
@@ -379,7 +386,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     if s.settings_open {
         let sk = ui.app.WindowKind.Standard {
             initial_size: ui.app.Size.new(800.0, 600.0)
-            min: .Some(ui.app.Size.new(720.0, 480.0))
+            min: .Some(ui.app.Size.new(790.0, 480.0))
         }
         sh.window_with(.Settings, SETTINGS_TITLE, ui.app.WindowSpec { kind: sk })
         sh.on_close(Msg.CloseSettings)
@@ -387,7 +394,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     sh.every("poll", std.time.millis(POLL_MS), Msg.Tick)
     if s.auto_on { sh.every("autohide", std.time.millis(WATCH_MS), Msg.Watch) }
     if s.anim_active { sh.every("anim", std.time.millis(ANIM_MS), Msg.AnimTick) }
-    if s.hover_on || s.preview.visible || s.preview.candidate >= 0i64 || s.preview.closing {
+    if s.settings.show_previews && (s.hover_on || s.preview.visible || s.preview.candidate >= 0i64 || s.preview.closing) {
         sh.every("preview", std.time.millis(PREVIEW_MS), Msg.PreviewTick)
     }
     if s.preview.visible && (s.preview.closing || s.preview.alpha < 1.0) {
@@ -459,26 +466,62 @@ struct DotStyles {
     running_halo: ui.StyleId
     none: ui.StyleId
     fx: ui.StyleId
+    pill_active: ui.StyleId
+    pill_active_halo: ui.StyleId
+    pill_running: ui.StyleId
+    pill_running_halo: ui.StyleId
 }
 
 fn draw_indicator(s: State, i: u64, dots: DotStyles, mut v: ui.View<Msg>) {
     let show = s.settings.show_indicators
+    let vertical = s.fit.vertical()
+    let pills = s.settings.indicator_style == 1u8
     if show && s.apps[i].active {
-        v.stack("dot_glow", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.fx }) { mut v =>
-            v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                v.rect("halo", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.active_halo })
+        if pills {
+            let cw = if vertical { 8.0 } else { 18.0 }
+            let ch = if vertical { 18.0 } else { 8.0 }
+            let bw = if vertical { 4.0 } else { 14.0 }
+            let bh = if vertical { 14.0 } else { 4.0 }
+            v.stack("pill_glow", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: dots.fx }) { mut v =>
+                v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("halo", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: dots.pill_active_halo })
+                }
+                v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("core", ui.Box { w: .Fixed { pt: bw }, h: .Fixed { pt: bh }, style: dots.pill_active })
+                }
             }
-            v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                v.rect("core", ui.Box { w: .Fixed { pt: 4.5 }, h: .Fixed { pt: 4.5 }, style: dots.active })
+        } else {
+            v.stack("dot_glow", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.fx }) { mut v =>
+                v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("halo", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.active_halo })
+                }
+                v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("core", ui.Box { w: .Fixed { pt: 4.5 }, h: .Fixed { pt: 4.5 }, style: dots.active })
+                }
             }
         }
     } else if show && (s.apps[i].windows.len() > 0u64 || s.apps[i].proc_running) {
-        v.stack("dot_run", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.fx }) { mut v =>
-            v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                v.rect("halo", ui.Box { w: .Fixed { pt: 6.5 }, h: .Fixed { pt: 6.5 }, style: dots.running_halo })
+        if pills {
+            let cw = if vertical { 8.0 } else { 14.0 }
+            let ch = if vertical { 14.0 } else { 8.0 }
+            let bw = if vertical { 3.0 } else { 10.0 }
+            let bh = if vertical { 10.0 } else { 3.0 }
+            v.stack("pill_run", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: dots.fx }) { mut v =>
+                v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("halo", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: dots.pill_running_halo })
+                }
+                v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("core", ui.Box { w: .Fixed { pt: bw }, h: .Fixed { pt: bh }, style: dots.pill_running })
+                }
             }
-            v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                v.rect("core", ui.Box { w: .Fixed { pt: 3.5 }, h: .Fixed { pt: 3.5 }, style: dots.running })
+        } else {
+            v.stack("dot_run", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.fx }) { mut v =>
+                v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("halo", ui.Box { w: .Fixed { pt: 6.5 }, h: .Fixed { pt: 6.5 }, style: dots.running_halo })
+                }
+                v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("core", ui.Box { w: .Fixed { pt: 3.5 }, h: .Fixed { pt: 3.5 }, style: dots.running })
+                }
             }
         }
     } else {
@@ -496,7 +539,7 @@ fn icons_input(s: State, i: u64, mut v: ui.View<Msg>) {
     let gap = st.spacing.to_f32()
     let pn = pinned_count(s.apps)
     let total = s.apps.len()
-    let sep = if pn > 0u64 && pn < total && i >= pn { 1.0 + gap } else { 0.0 }
+    let sep = if s.settings.show_separator && pn > 0u64 && pn < total && i >= pn { 1.0 + gap } else { 0.0 }
     let center = i.to_f32() * (cell + gap) + sep + cell * 0.5
     let vertical = st.vertical()
     v.on_input(|move e| -> ui.Reply<Msg> {
@@ -525,8 +568,8 @@ fn icons_input(s: State, i: u64, mut v: ui.View<Msg>) {
 fn draw_icons(s: State, mut v: ui.View<Msg>) {
     let st = s.fit
     let theme = st.theme_id
-    let accent = accent_color(theme)
-    let run_c = dot_running_color(theme)
+    let accent = s.settings.accent()
+    let run_c = if s.settings.accent_id == 0u8 { dot_running_color(theme) } else { ui.Color.with_alpha(accent, 0.78) }
     let dots = DotStyles {
         active: v.style(ui.Style { bg: .Some(accent), corners: .Circle })
         active_halo: v.style(ui.Style { bg: .Some(ui.Color.with_alpha(accent, 0.22)), corners: .Circle })
@@ -539,6 +582,10 @@ fn draw_icons(s: State, mut v: ui.View<Msg>) {
             enter_dy: 3.0
             transition: .Curve(ui.motion.Spring { duration: 0.22, bounce: 0.34 })
         })
+        pill_active: v.style(ui.Style { bg: .Some(accent), radius: 3.0 })
+        pill_active_halo: v.style(ui.Style { bg: .Some(ui.Color.with_alpha(accent, 0.22)), radius: 5.0 })
+        pill_running: v.style(ui.Style { bg: .Some(run_c), radius: 3.0 })
+        pill_running_halo: v.style(ui.Style { bg: .Some(ui.Color.with_alpha(run_c, 0.13)), radius: 5.0 })
     }
     let sep_st = v.style(ui.Style { bg: .Some(ui.Color.srgb(255, 255, 255, 0.16)), corners: .Capsule })
     let cell_st = v.style(ui.Style {
@@ -555,7 +602,7 @@ fn draw_icons(s: State, mut v: ui.View<Msg>) {
     let vertical = st.vertical()
     let total = s.apps.len()
     let pinned_n = pinned_count(s.apps)
-    let has_sep = pinned_n > 0u64 && pinned_n < total
+    let has_sep = s.settings.show_separator && pinned_n > 0u64 && pinned_n < total
 
     if vertical {
         v.col("icons", ui.Box { w: .Fill, h: .Hug, gap: gap, align: .Center, justify: .Center }) { mut v =>
@@ -657,33 +704,36 @@ fn draw_menu(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_dock(s: State, mut v: ui.View<Msg>) {
-    let theme = s.settings.theme_id
-    let style_id = s.settings.style_id
-    let radius = s.settings.radius.to_f32()
-    let glass_bg = if theme == 0u8 {
+fn dock_bar_style(st: Settings) -> ui.Style {
+    let theme = st.theme_id
+    let style_id = st.style_id
+    let radius = st.radius.to_f32()
+    let accent = st.accent()
+    let op = st.opacity_scale()
+    let glass_base = if theme == 0u8 {
         ui.Color.srgb(76, 112, 184, 0.36)
     } else if theme == 1u8 {
         ui.Color.srgb(116, 126, 146, 0.32)
     } else {
         ui.Color.srgb(154, 30, 50, 0.40)
     }
-    let bar = if style_id == 1u8 {
-        v.style(ui.Style {
-            bg: .Some(bar_solid(theme))
+    let glass_bg = ui.Color.scale_alpha(glass_base, op)
+    if style_id == 1u8 {
+        ui.Style {
+            bg: .Some(ui.Color.scale_alpha(bar_solid(theme), op))
             radius: radius
             border_w: 1.25
             border: .Some(ui.Color.srgb(255, 255, 255, 0.24))
             shadow_blur: 18.0
             shadow_dy: 5.0
             shadow_alpha: 0.32
-        })
+        }
     } else if style_id == 2u8 {
-        v.style(ui.Style {
-            bg: .Some(ui.Color.srgb(10, 12, 18, 0.34))
+        ui.Style {
+            bg: .Some(ui.Color.scale_alpha(ui.Color.srgb(10, 12, 18, 0.34), op))
             radius: radius
             border_w: 1.6
-            border: .Some(ui.Color.with_alpha(accent_color(theme), 0.92))
+            border: .Some(ui.Color.with_alpha(accent, 0.92))
             glass: ui.Glass.Surface
             glass_rim: .Some(ui.GlassRim {
                 width: 1.6
@@ -694,13 +744,13 @@ fn draw_dock(s: State, mut v: ui.View<Msg>) {
                 corner: 0.6
                 wash: 0.025
             })
-        })
+        }
     } else if style_id == 3u8 {
-        v.style(ui.Style {
-            bg: .Some(ui.Color.with_alpha(neon_to(theme), 0.66))
+        ui.Style {
+            bg: .Some(ui.Color.scale_alpha(ui.Color.with_alpha(neon_to(theme), 0.66), op))
             radius: radius
             border_w: 1.5
-            border: .Some(ui.Color.with_alpha(accent_color(theme), 0.95))
+            border: .Some(ui.Color.with_alpha(accent, 0.95))
             glass: ui.Glass.Pill
             glass_rim: .Some(ui.GlassRim {
                 width: 1.5
@@ -711,9 +761,9 @@ fn draw_dock(s: State, mut v: ui.View<Msg>) {
                 corner: 0.85
                 wash: 0.10
             })
-        })
+        }
     } else {
-        v.style(ui.Style {
+        ui.Style {
             bg: .Some(glass_bg)
             radius: radius
             border_w: 1.25
@@ -728,8 +778,12 @@ fn draw_dock(s: State, mut v: ui.View<Msg>) {
                 corner: 0.75
                 wash: 0.07
             })
-        })
+        }
     }
+}
+
+fn draw_dock(s: State, mut v: ui.View<Msg>) {
+    let bar = v.style(dock_bar_style(s.settings))
     let pad = if s.settings.vertical() { ui.Insets.xy(0.0, 16.0) } else { ui.Insets.xy(16.0, 0.0) }
     v.col("root", ui.Box { w: .Fill, h: .Fill, style: bar, pad: pad, align: .Center, justify: .Center }) { mut v =>
         if s.menu_app >= 0i64 && s.menu_app.to_u64() < s.apps.len() {
@@ -740,63 +794,269 @@ fn draw_dock(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+fn draw_settings_preview_card(s: State, mut v: ui.View<Msg>) {
+    let st = s.settings
+    let vertical = st.vertical()
+    let card_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(16, 19, 28, 1.0))
+        radius: 12.0
+        border_w: 1.0
+        border: .Some(ui.Color.srgb(255, 255, 255, 0.09))
+        pad: ui.Insets.all(12.0)
+    })
+    let cap_st = v.style(ui.Style { font: ui.Font.sized(10.0, ui.FACE_SEMIBOLD), color: .Some(ui.Color.srgb(126, 137, 158, 1.0)) })
+    let cap_val_st = v.style(ui.Style { font: ui.Font.sized(10.5, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(154, 165, 186, 1.0)) })
+    let accent = st.accent()
+    let run_c = if st.accent_id == 0u8 { dot_running_color(st.theme_id) } else { ui.Color.with_alpha(accent, 0.78) }
+    let sep_st = v.style(ui.Style { bg: .Some(ui.Color.srgb(255, 255, 255, 0.16)), corners: .Capsule })
+    let dot_on = v.style(ui.Style { bg: .Some(accent), corners: .Circle })
+    let dot_run = v.style(ui.Style { bg: .Some(run_c), corners: .Circle })
+    let dot_off = v.style(ui.Style { bg: .Some(ui.Color.srgb(255, 255, 255, 0.16)), corners: .Circle })
+    let pill_on = v.style(ui.Style { bg: .Some(accent), radius: 2.0 })
+    let pill_run = v.style(ui.Style { bg: .Some(run_c), radius: 2.0 })
+    let tile_n = if s.apps.len() < 4u64 { s.apps.len() } else { 4u64 }
+    let pinned_n = pinned_count(s.apps)
+    let split_at = if pinned_n > 0u64 && pinned_n < tile_n { pinned_n } else { 0u64 }
+    let base_tile = st.icon_size.to_f32() * 0.78
+    let zoom_scale = 1.0 + st.zoom_pct.to_f32() / 100.0
+    let active_tile = std.num.min<f32>(72.0, base_tile * zoom_scale)
+    let gap = 4.0 + st.spacing.to_f32()
+    let extra_pad = st.dock_size.to_f32() * 0.25
+    let mini_pad = if vertical {
+        ui.Insets.xy(8.0 + extra_pad, 8.0 + extra_pad)
+    } else {
+        ui.Insets.xy(10.0 + extra_pad, 6.0 + extra_pad)
+    }
+    let rest_n = if tile_n > 1u64 { (tile_n - 1u64).to_f32() } else { 0.0 }
+    let gap_total = if tile_n > 1u64 { gap * rest_n } else { 0.0 }
+    let stack_h = active_tile + base_tile * rest_n + gap_total + 20.0
+    let stage_h = if vertical {
+        if tile_n == 0u64 { 132.0 } else { std.num.max<f32>(132.0, std.num.min<f32>(260.0, stack_h)) }
+    } else {
+        std.num.max<f32>(72.0, active_tile + 18.0)
+    }
+    let zoom_k: i64 = -1i64
+    for k in 0..tile_n {
+        if s.apps[k].active { zoom_k = k.to_i64(); break }
+    }
+    if zoom_k < 0i64 && tile_n > 0u64 { zoom_k = 0i64 }
+    let sep_len = base_tile * 0.66
+    let bar_st = v.style(dock_bar_style(st))
+    v.col("preview_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 7.0 }) { mut v =>
+        v.row("prev_top", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            v.text("prev_lab", "LIVE PREVIEW", cap_st)
+            v.space()
+            v.text("prev_cap", "${style_name(st.style_id)} · ${theme_name(st.theme_id)} · ${st.opacity_pct}% opacity", cap_val_st)
+        }
+        v.row("prev_stage", ui.Box { w: .Fill, h: .Fixed { pt: stage_h }, align: .Center, justify: .Center }) { mut v =>
+            if vertical {
+                v.col("mini_dock", ui.Box { w: .Hug, h: .Hug, gap: gap, align: .Center, justify: .Center, style: bar_st, pad: mini_pad }) { mut v =>
+                    for k in 0..tile_n {
+                        if st.show_separator && split_at > 0u64 && k == split_at {
+                            v.rect("mini_sep", ui.Box { w: .Fixed { pt: sep_len }, h: .Fixed { pt: 1.0 }, style: sep_st })
+                        }
+                        let app = s.apps[k]
+                        let tile_sz = if k.to_i64() == zoom_k { active_tile } else { base_tile }
+                        let tile_rad = std.num.max<f32>(6.0, tile_sz * 0.23)
+                        let tile_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(TINTS[app.tint.to_u64()], 1.0)), radius: tile_rad })
+                        let ini_st = v.style(ui.Style { font: ui.Font.sized(std.num.max<f32>(10.0, tile_sz * 0.44), ui.FACE_BOLD), color: .Some(ui.Color.srgb(255, 255, 255, 0.97)) })
+                        let act = app.active
+                        let run = app.windows.len() > 0u64 || app.proc_running
+                        let pill_len = std.num.max<f32>(8.0, tile_sz * 0.5)
+                        let run_pill = std.num.max<f32>(6.0, tile_sz * 0.38)
+                        let dot_sz = std.num.max<f32>(4.0, tile_sz * 0.19)
+                        let run_dot = std.num.max<f32>(3.5, dot_sz * 0.78)
+                        let off_dot = std.num.max<f32>(3.0, dot_sz * 0.66)
+                        v.row_at("mini_app", k, ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center, justify: .Center }) { mut v =>
+                            if !app.settings_icon.is_none() {
+                                v.image("mini_glyph", ui.Size { w: tile_sz, h: tile_sz }, app.settings_icon)
+                            } else {
+                                v.stack("mini_tile", ui.Box { w: .Fixed { pt: tile_sz }, h: .Fixed { pt: tile_sz }, style: tile_st, align: .Center, justify: .Center }) { mut v =>
+                                    v.text("mini_ini", initial_of(app.entry.name), ini_st)
+                                }
+                            }
+                            if st.show_indicators {
+                                v.col("mini_ind", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: tile_sz }, align: .Center, justify: .Center }) { mut v =>
+                                    if act {
+                                        if st.indicator_style == 1u8 {
+                                            v.rect("ind_p", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: pill_len }, style: pill_on })
+                                        } else {
+                                            v.rect("ind_d", ui.Box { w: .Fixed { pt: dot_sz }, h: .Fixed { pt: dot_sz }, style: dot_on })
+                                        }
+                                    } else if run {
+                                        if st.indicator_style == 1u8 {
+                                            v.rect("ind_pr", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: run_pill }, style: pill_run })
+                                        } else {
+                                            v.rect("ind_dr", ui.Box { w: .Fixed { pt: run_dot }, h: .Fixed { pt: run_dot }, style: dot_run })
+                                        }
+                                    } else {
+                                        v.rect("ind_off", ui.Box { w: .Fixed { pt: off_dot }, h: .Fixed { pt: off_dot }, style: dot_off })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                v.row("mini_dock", ui.Box { w: .Hug, h: .Hug, gap: gap, align: .Center, justify: .Center, style: bar_st, pad: mini_pad }) { mut v =>
+                    for k in 0..tile_n {
+                        if st.show_separator && split_at > 0u64 && k == split_at {
+                            v.rect("mini_sep", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: sep_len }, style: sep_st })
+                        }
+                        let app = s.apps[k]
+                        let tile_sz = if k.to_i64() == zoom_k { active_tile } else { base_tile }
+                        let tile_rad = std.num.max<f32>(6.0, tile_sz * 0.23)
+                        let tile_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(TINTS[app.tint.to_u64()], 1.0)), radius: tile_rad })
+                        let ini_st = v.style(ui.Style { font: ui.Font.sized(std.num.max<f32>(10.0, tile_sz * 0.44), ui.FACE_BOLD), color: .Some(ui.Color.srgb(255, 255, 255, 0.97)) })
+                        let act = app.active
+                        let run = app.windows.len() > 0u64 || app.proc_running
+                        let pill_len = std.num.max<f32>(8.0, tile_sz * 0.5)
+                        let run_pill = std.num.max<f32>(6.0, tile_sz * 0.38)
+                        let dot_sz = std.num.max<f32>(4.0, tile_sz * 0.19)
+                        let run_dot = std.num.max<f32>(3.5, dot_sz * 0.78)
+                        let off_dot = std.num.max<f32>(3.0, dot_sz * 0.66)
+                        v.col_at("mini_app", k, ui.Box { w: .Hug, h: .Hug, gap: 1.0, align: .Center, justify: .Center }) { mut v =>
+                            if !app.settings_icon.is_none() {
+                                v.image("mini_glyph", ui.Size { w: tile_sz, h: tile_sz }, app.settings_icon)
+                            } else {
+                                v.stack("mini_tile", ui.Box { w: .Fixed { pt: tile_sz }, h: .Fixed { pt: tile_sz }, style: tile_st, align: .Center, justify: .Center }) { mut v =>
+                                    v.text("mini_ini", initial_of(app.entry.name), ini_st)
+                                }
+                            }
+                            if st.show_indicators {
+                                v.row("mini_ind", ui.Box { w: .Fixed { pt: tile_sz }, h: .Fixed { pt: 6.0 }, align: .Center, justify: .Center }) { mut v =>
+                                    if act {
+                                        if st.indicator_style == 1u8 {
+                                            v.rect("ind_p", ui.Box { w: .Fixed { pt: pill_len }, h: .Fixed { pt: 3.0 }, style: pill_on })
+                                        } else {
+                                            v.rect("ind_d", ui.Box { w: .Fixed { pt: dot_sz }, h: .Fixed { pt: dot_sz }, style: dot_on })
+                                        }
+                                    } else if run {
+                                        if st.indicator_style == 1u8 {
+                                            v.rect("ind_pr", ui.Box { w: .Fixed { pt: run_pill }, h: .Fixed { pt: 3.0 }, style: pill_run })
+                                        } else {
+                                            v.rect("ind_dr", ui.Box { w: .Fixed { pt: run_dot }, h: .Fixed { pt: run_dot }, style: dot_run })
+                                        }
+                                    } else {
+                                        v.rect("ind_off", ui.Box { w: .Fixed { pt: off_dot }, h: .Fixed { pt: off_dot }, style: dot_off })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn settings_nav_item(mut v: ui.View<Msg>, idx: u64, label: str, sub: str, tab: u8, nav_on: ui.StyleId, nav_off: ui.StyleId, sub_st: ui.StyleId, sub_on_st: ui.StyleId) {
+    let on = tab == idx.to_u8()
+    v.col_at("nav_item", idx, ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+        v.button_box("nav_btn", label, .Fill, .Fixed { pt: 32.0 }, if on { nav_on } else { nav_off }, Msg.SetTab(idx))
+        v.col("nav_sub_c", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 10.0, right: 4.0, top: 0.0, bottom: 3.0 } }) { mut v =>
+            v.text("nav_sub", sub, if on { sub_on_st } else { sub_st })
+        }
+    }
+}
+
+fn settings_slider_row(mut v: ui.View<Msg>, key: str, label: str, value: f32, spec: ui.kit.SliderSpec, value_txt: str, label_st: ui.StyleId, val_st: ui.StyleId, on_change: |f32| -> Msg) {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.col("lab", ui.Box { w: .Fixed { pt: 126.0 }, h: .Hug }) { mut v =>
+            v.text("t", label, label_st)
+        }
+        ui.kit.slider(mut v, "slider", label, value, spec, .Dark, on_change)
+        v.text("val", value_txt, val_st)
+    }
+}
+
+fn settings_segments_row(mut v: ui.View<Msg>, key: str, label: str, labels: [str], choice: u64, width: f32, label_st: ui.StyleId, pick: |u64| -> Msg) {
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.col("lab", ui.Box { w: .Fixed { pt: 126.0 }, h: .Hug }) { mut v =>
+            v.text("t", label, label_st)
+        }
+        ui.kit.segments(mut v, "seg", labels, choice, width, .Dark, pick)
+    }
+}
+
+fn settings_switch_row(mut v: ui.View<Msg>, key: str, label: str, hint: str, checked: bool, move msg: Msg, hint_st: ui.StyleId) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        ui.kit.switch(mut v, "switch", label, checked, move msg, .Dark)
+        v.col("hint_c", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 16.0, right: 16.0, top: 0.0, bottom: 6.0 } }) { mut v =>
+            v.text("hint", hint, hint_st)
+        }
+    }
+}
+
 fn draw_settings(s: State, mut v: ui.View<Msg>) {
-    let root_st = v.style(ui.Style { bg: .Some(ui.Color.srgb(15, 17, 24, 1.0)), pad: ui.Insets.all(20.0) })
-    let head_st = v.style(ui.Style {
+    let root_st = v.style(ui.Style { bg: .Some(ui.Color.srgb(15, 17, 24, 1.0)) })
+    let side_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(18, 21, 32, 1.0))
+        pad: ui.Insets { left: 12.0, top: 14.0, right: 10.0, bottom: 12.0 }
+    })
+    let divider = v.style(ui.Style { bg: .Some(ui.Color.srgb(255, 255, 255, 0.07)) })
+    let title_st = v.style(ui.Style { font: ui.Font.sized(19.0, ui.FACE_SEMIBOLD), color: .Some(ui.Color.srgb(245, 247, 252, 1.0)) })
+    let sub_st = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(148, 157, 176, 1.0)) })
+    let brand_st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(ui.Color.srgb(245, 247, 252, 1.0)) })
+    let logo_fallback = v.style(ui.Style { bg: .Some(ui.Color.srgb(120, 22, 38, 1.0)), radius: 10.0 })
+    let logo_letter = v.style(ui.Style { font: ui.Font.sized(17.0, ui.FACE_BOLD), color: .Some(ui.Color.srgb(255, 230, 232, 1.0)) })
+    let card_st = v.style(ui.Style {
         bg: .Some(ui.Color.srgb(24, 27, 37, 1.0))
-        radius: 16.0
-        pad: ui.Insets.all(16.0)
+        radius: 14.0
+        pad: ui.Insets.all(14.0)
         border_w: 1.0
         border: .Some(ui.Color.srgb(255, 255, 255, 0.08))
     })
-    let title_st = v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD), color: .Some(ui.Color.srgb(245, 247, 252, 1.0)) })
-    let sub_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(148, 157, 176, 1.0)) })
-    let card_st = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(24, 27, 37, 1.0))
-        radius: 16.0
-        pad: ui.Insets.all(16.0)
-        border_w: 1.0
-        border: .Some(ui.Color.srgb(255, 255, 255, 0.07))
-    })
-    let sec_st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(ui.Color.srgb(245, 247, 252, 1.0)) })
-    let hint_st = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(148, 157, 176, 1.0)) })
-    let label_st = v.style(ui.Style { font: ui.Font.sized(12.5, ui.FACE_MEDIUM), color: .Some(ui.Color.srgb(226, 231, 242, 1.0)) })
-    let val_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_TABULAR_MONO), color: .Some(ui.Color.srgb(160, 170, 190, 1.0)) })
+    let sec_st = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(ui.Color.srgb(245, 247, 252, 1.0)) })
+    let hint_st = v.style(ui.Style { font: ui.Font.sized(10.5, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(142, 152, 171, 1.0)) })
+    let label_st = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_MEDIUM), color: .Some(ui.Color.srgb(227, 232, 242, 1.0)) })
+    let val_st = v.style(ui.Style { font: ui.Font.sized(10.5, ui.FACE_TABULAR_MONO), color: .Some(ui.Color.srgb(154, 165, 186, 1.0)) })
     let done_st = v.style(ui.Style {
         bg: .Some(ui.Color.srgb(190, 38, 58, 1.0))
         hover_bg: .Some(ui.Color.srgb(214, 52, 72, 1.0))
         pressed_bg: .Some(ui.Color.srgb(160, 28, 46, 1.0))
-        radius: 10.0
-        pad: ui.Insets.xy(18.0, 9.0)
+        radius: 9.0
+        pad: ui.Insets.xy(16.0, 8.0)
         color: .Some(ui.Color.srgb(255, 255, 255, 1.0))
-        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
+        font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD)
     })
-    let tab_on = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(190, 38, 58, 1.0))
-        hover_bg: .Some(ui.Color.srgb(214, 52, 72, 1.0))
-        pressed_bg: .Some(ui.Color.srgb(160, 28, 46, 1.0))
-        radius: 10.0
-        pad: ui.Insets.xy(18.0, 9.0)
+    let nav_on = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(214, 52, 72, 0.14))
+        hover_bg: .Some(ui.Color.srgb(214, 52, 72, 0.22))
+        pressed_bg: .Some(ui.Color.srgb(214, 52, 72, 0.28))
+        radius: 9.0
+        pad: ui.Insets { left: 10.0, top: 7.0, right: 8.0, bottom: 7.0 }
+        font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Left)
         color: .Some(ui.Color.srgb(255, 255, 255, 1.0))
-        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
     })
-    let tab_off = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(255, 255, 255, 0.06))
-        hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.12))
-        pressed_bg: .Some(ui.Color.srgb(255, 255, 255, 0.18))
-        radius: 10.0
-        pad: ui.Insets.xy(18.0, 9.0)
-        color: .Some(ui.Color.srgb(206, 213, 227, 1.0))
-        font: ui.Font.sized(13.0, ui.FACE_MEDIUM)
+    let nav_off = v.style(ui.Style {
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.06))
+        pressed_bg: .Some(ui.Color.srgb(255, 255, 255, 0.12))
+        radius: 9.0
+        pad: ui.Insets { left: 10.0, top: 7.0, right: 8.0, bottom: 7.0 }
+        font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Left)
+        color: .Some(ui.Color.srgb(196, 205, 221, 1.0))
     })
+    let sub_on_st = v.style(ui.Style { font: ui.Font.sized(9.5, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(255, 188, 196, 1.0)) })
+    let nav_sub_st = v.style(ui.Style { font: ui.Font.sized(9.5, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(125, 135, 155, 1.0)) })
     let small_st = v.style(ui.Style {
         bg: .Some(ui.Color.srgb(255, 255, 255, 0.07))
         hover_bg: .Some(ui.Color.srgb(255, 255, 255, 0.14))
         pressed_bg: .Some(ui.Color.srgb(255, 255, 255, 0.2))
-        radius: 8.0
+        radius: 7.0
         pad: ui.Insets.xy(10.0, 5.0)
         color: .Some(ui.Color.srgb(230, 235, 245, 1.0))
-        font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
+        font: ui.Font.sized(11.0, ui.FACE_MEDIUM)
+    })
+    let add_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(190, 38, 58, 1.0))
+        hover_bg: .Some(ui.Color.srgb(214, 52, 72, 1.0))
+        pressed_bg: .Some(ui.Color.srgb(160, 28, 46, 1.0))
+        radius: 7.0
+        pad: ui.Insets.xy(10.0, 5.0)
+        color: .Some(ui.Color.srgb(255, 255, 255, 1.0))
+        font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD)
     })
     let reset_st = v.style(ui.Style {
         bg: .Some(ui.Color.srgb(255, 255, 255, 0.06))
@@ -805,251 +1065,272 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
         radius: 8.0
         pad: ui.Insets.xy(12.0, 7.0)
         color: .Some(ui.Color.srgb(200, 208, 224, 1.0))
-        font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+        font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
     })
-    let divider = v.style(ui.Style { bg: .Some(ui.Color.srgb(255, 255, 255, 0.08)) })
-    let logo_fallback = v.style(ui.Style { bg: .Some(ui.Color.srgb(120, 22, 38, 1.0)), radius: 14.0 })
-    let logo_letter = v.style(ui.Style { font: ui.Font.sized(26.0, ui.FACE_BOLD), color: .Some(ui.Color.srgb(255, 230, 232, 1.0)) })
+    let info_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(124, 197, 255, 0.08))
+        radius: 10.0
+        border_w: 1.0
+        border: .Some(ui.Color.srgb(124, 197, 255, 0.18))
+        pad: ui.Insets.all(11.0)
+    })
+    let warn_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(190, 38, 58, 0.10))
+        radius: 10.0
+        border_w: 1.0
+        border: .Some(ui.Color.srgb(255, 116, 126, 0.22))
+        pad: ui.Insets.all(11.0)
+    })
+    let info_title = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_SEMIBOLD), color: .Some(ui.Color.srgb(215, 233, 255, 1.0)) })
+    let warn_title = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_SEMIBOLD), color: .Some(ui.Color.srgb(255, 208, 214, 1.0)) })
+    let info_body = v.style(ui.Style { font: ui.Font.sized(10.5, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(159, 177, 204, 1.0)) })
+    let warn_body = v.style(ui.Style { font: ui.Font.sized(10.5, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(214, 182, 189, 1.0)) })
     let st = s.settings
-    let tab0_st = if s.settings_tab == 0u8 { tab_on } else { tab_off }
-    let tab1_st = if s.settings_tab == 1u8 { tab_on } else { tab_off }
-    let tab2_st = if s.settings_tab == 2u8 { tab_on } else { tab_off }
-    let tab3_st = if s.settings_tab == 3u8 { tab_on } else { tab_off }
-    let tab4_st = if s.settings_tab == 4u8 { tab_on } else { tab_off }
     let npins = pinned_count(s.apps)
     let pins_q = s.pins_field.text().trim().ascii_lower_str()
     let anim_txt = "${st.anim_ms} ms"
     let delay_txt = if st.hide_delay_ms == 0u64 { "Immediate" } else { "${st.hide_delay_ms} ms" }
     let trigger_txt = "${st.edge_trigger} px"
+    let preview_delay_txt = if st.preview_delay_ms == 0u64 { "Instant" } else { "${st.preview_delay_ms} ms" }
+    let page_title: str = if s.settings_tab == 1u8 { "Behavior" } else if s.settings_tab == 2u8 { "Previews" } else if s.settings_tab == 3u8 { "Placements" } else if s.settings_tab == 4u8 { "Pinned Applications" } else if s.settings_tab == 5u8 { "About" } else { "Appearance" }
+    let page_sub: str = if s.settings_tab == 1u8 { "Motion, auto-hide, click behavior, running apps and startup." } else if s.settings_tab == 2u8 { "Control hover preview cards and how they stay interactive." } else if s.settings_tab == 3u8 { "Choose the dock edge, alignment and inset." } else if s.settings_tab == 4u8 { "Search, reorder, add and remove dock apps." } else if s.settings_tab == 5u8 { "Version, platform, license and updates." } else { "Shape the dock surface, accent and icon sizing." }
 
-    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st, gap: 14.0 }) { mut v =>
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseSettings)
-        v.row("head", ui.Box { w: .Fill, h: .Hug, style: head_st, gap: 14.0, align: .Center }) { mut v =>
-            if !s.logo_img.is_none() {
-                v.image("logo", ui.Size { w: 56.0, h: 56.0 }, s.logo_img)
-            } else {
-                v.stack("logo_ph", ui.Box { w: .Fixed { pt: 56.0 }, h: .Fixed { pt: 56.0 } }) { mut v =>
-                    v.rect("bg", ui.Box { w: .Fill, h: .Fill, style: logo_fallback })
-                    v.col("letter_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                        v.text("letter", "B", logo_letter)
-                    }
-                }
-            }
-            v.col("titles", ui.Box { w: .Fill, h: .Hug, gap: 2.0, justify: .Center }) { mut v =>
-                v.text("title", "BloodDock", title_st)
-                v.text("sub", "Preferences", sub_st)
-            }
-            v.button_styled("done_top", "Done", done_st, Msg.CloseSettings)
-        }
-        v.row("tabs", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.button_styled("tab_appearance", "Appearance", tab0_st, Msg.SetTab(0u64))
-            v.button_styled("tab_behavior", "Behavior", tab1_st, Msg.SetTab(1u64))
-            v.button_styled("tab_placements", "Placements", tab2_st, Msg.SetTab(2u64))
-            v.button_styled("tab_pins", "Pinned Applications", tab3_st, Msg.SetTab(3u64))
-            v.button_styled("tab_about", "About", tab4_st, Msg.SetTab(4u64))
-        }
-        v.scroll("body", ui.Box { w: .Fill, h: .Fill, gap: 14.0 }) { mut v =>
-            if s.settings_tab == 0u8 {
-                v.col("appearance", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 8.0 }) { mut v =>
-                    v.text("appearance_t", "Appearance", sec_st)
-                    v.row("theme_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                        v.col("theme_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Theme", label_st) }
-                        ui.kit.segments(mut v, "theme_seg", ["Midnight", "Graphite", "Blood"], st.theme_id.to_u64(), 360.0, .Dark, |i| Msg.SetTheme(i))
-                    }
-                    v.row("style_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                        v.col("style_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Dock style", label_st) }
-                        ui.kit.segments(mut v, "style_seg", ["Glass", "Solid", "Outline", "Neon"], st.style_id.to_u64(), 420.0, .Dark, |i| Msg.SetStyle(i))
-                    }
-                    v.row("icon_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                        v.col("icon_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Icon size", label_st) }
-                        ui.kit.slider(mut v, "icon_size", "Icon size", st.icon_size.to_f32(), ui.kit.SliderSpec { min: 36.0, max: 56.0, step: 2.0, width: 400.0 }, .Dark, |x| Msg.SetIconSize(x))
-                        v.text("val", "${st.icon_size} px", val_st)
-                    }
-                    v.row("dock_size_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                        v.col("dock_size_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Dock size", label_st) }
-                        ui.kit.slider(mut v, "dock_size", "Dock size", st.dock_size.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 24.0, step: 2.0, width: 400.0 }, .Dark, |x| Msg.SetDockSize(x))
-                        v.text("val", "${st.dock_size} px", val_st)
-                    }
-                    v.row("zoom_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                        v.col("zoom_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Magnification", label_st) }
-                        ui.kit.slider(mut v, "zoom_pct", "Magnification", st.zoom_pct.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 60.0, step: 5.0, width: 400.0 }, .Dark, |x| Msg.SetZoom(x))
-                        v.text("val", "${st.zoom_pct}%", val_st)
-                    }
-                    v.row("spacing_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                        v.col("spacing_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Icon spacing", label_st) }
-                        ui.kit.slider(mut v, "spacing", "Icon spacing", st.spacing.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 6.0, step: 1.0, width: 400.0 }, .Dark, |x| Msg.SetSpacing(x))
-                        v.text("val", "${st.spacing} px", val_st)
-                    }
-                    v.row("radius_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                        v.col("radius_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Corner radius", label_st) }
-                        ui.kit.slider(mut v, "radius", "Corner radius", st.radius.to_f32(), ui.kit.SliderSpec { min: 12.0, max: 36.0, step: 2.0, width: 400.0 }, .Dark, |x| Msg.SetRadius(x))
-                        v.text("val", "${st.radius} px", val_st)
-                    }
-                    ui.kit.switch(mut v, "sw_autoadjust", "Auto-adjust size to fit the screen edge", st.auto_adjust, Msg.ToggleAutoAdjust, .Dark)
-                    ui.kit.switch(mut v, "sw_indicators", "Show running indicators", st.show_indicators, Msg.ToggleIndicators, .Dark)
-                    ui.kit.switch(mut v, "sw_minimize", "Minimize the active app on click", st.minimize_on_click, Msg.ToggleMinimize, .Dark)
-                    ui.kit.switch(mut v, "sw_autohide", "Auto-hide until the pointer touches the screen edge", st.auto_hide, Msg.ToggleAutoHide, .Dark)
-                    ui.kit.switch(mut v, "sw_smarthide", "Intelligent auto-hide (hide only when a window overlaps the dock)", st.smart_hide, Msg.ToggleSmartHide, .Dark)
-                }
-            } else if s.settings_tab == 1u8 {
-                v.col("behavior", ui.Box { w: .Fill, h: .Hug, gap: 14.0 }) { mut v =>
-                    v.col("motion_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 8.0 }) { mut v =>
-                        v.text("motion_t", "Motion", sec_st)
-                        v.row("anim_style_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.col("anim_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Hide/show animation", label_st) }
-                            ui.kit.segments(mut v, "anim_seg", ["Glide", "Spring", "Snappy", "Instant"], st.anim_style.to_u64(), 420.0, .Dark, |i| Msg.SetAnimStyle(i))
-                        }
-                        v.row("anim_ms_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.col("anim_ms_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Animation duration", label_st) }
-                            ui.kit.slider(mut v, "anim_ms", "Animation duration", st.anim_ms.to_f32(), ui.kit.SliderSpec { min: 80.0, max: 400.0, step: 20.0, width: 400.0 }, .Dark, |x| Msg.SetAnimMs(x))
-                            v.text("val", anim_txt, val_st)
-                        }
-                    }
-                    v.col("autohide_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 8.0 }) { mut v =>
-                        v.text("autohide_t", "Auto-hide", sec_st)
-                        v.row("delay_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.col("delay_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Hide delay", label_st) }
-                            ui.kit.slider(mut v, "hide_delay", "Hide delay", st.hide_delay_ms.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 1200.0, step: 100.0, width: 400.0 }, .Dark, |x| Msg.SetHideDelay(x))
-                            v.text("val", delay_txt, val_st)
-                        }
-                        v.row("trigger_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.col("trigger_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Edge trigger", label_st) }
-                            ui.kit.slider(mut v, "edge_trigger", "Edge trigger", st.edge_trigger.to_f32(), ui.kit.SliderSpec { min: 1.0, max: 12.0, step: 1.0, width: 400.0 }, .Dark, |x| Msg.SetEdgeTrigger(x))
-                            v.text("val", trigger_txt, val_st)
-                        }
-                        v.text("autohide_h", "Hide delay applies after the pointer leaves the dock. Edge trigger sets how close the pointer must get to the screen edge to reveal it.", hint_st)
-                    }
-                    v.col("workspace_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 8.0 }) { mut v =>
-                        v.text("workspace_t", "Workspace & startup", sec_st)
-                        ui.kit.switch(mut v, "sw_workspace_only", "Show only the current workspace's running apps", st.workspace_only, Msg.ToggleWorkspaceOnly, .Dark)
-                        ui.kit.switch(mut v, "sw_autostart", "Start BloodDock at login", s.autostart, Msg.ToggleAutostart, .Dark)
-                        v.text("workspace_h", "Pinned apps always stay visible. Workspace filtering applies to running apps and windows.", hint_st)
-                    }
-                }
-            } else if s.settings_tab == 2u8 {
-                v.col("placement", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 8.0 }) { mut v =>
-                    v.text("placement_t", "Placements", sec_st)
-                    v.row("pos_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                        v.col("pos_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Screen edge", label_st) }
-                        ui.kit.segments(mut v, "pos_seg", ["Bottom", "Top", "Left", "Right"], st.position.to_u64(), 360.0, .Dark, |i| Msg.SetPosition(i))
-                    }
-                    v.row("align_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                        v.col("align_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Alignment", label_st) }
-                        ui.kit.segments(mut v, "align_seg", ["Start", "Center", "End"], st.align.to_u64(), 300.0, .Dark, |i| Msg.SetAlign(i))
-                    }
-                    v.row("margin_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                        v.col("margin_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Edge margin", label_st) }
-                        ui.kit.slider(mut v, "edge_margin", "Edge margin", st.edge_margin.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 24.0, step: 2.0, width: 400.0 }, .Dark, |x| Msg.SetMargin(x))
-                        v.text("val", "${st.edge_margin} px", val_st)
-                    }
-                    v.text("placement_h", "Start / Center / End aligns along the selected edge. Left and Right docks stack icons vertically.", hint_st)
-                }
-            } else if s.settings_tab == 3u8 {
-                v.col("pins", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 6.0 }) { mut v =>
-                    v.text("pins_t", "Pinned applications", sec_st)
-                    v.text("pins_h", "Remove apps you do not need; the last pinned app is always kept so the dock stays recoverable. Running apps you have not pinned still appear on the dock.", hint_st)
-                    v.row("pins_search_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                        v.col("pins_search_field_c", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                            ui.kit.field(mut v, "pins_search_field", "Search pinned and available apps", s.pins_field, .Dark, |move c| Msg.PinsField(move c))
-                        }
-                        if pins_q.len > 0u64 {
-                            v.button_styled("pins_clear", "Clear", small_st, Msg.ClearPinsQuery)
-                        }
-                    }
-                    for i in 0..s.apps.len() {
-                        let match_pin = pins_q.len == 0u64
-                            || s.apps[i].entry.name.ascii_lower_str().contains(pins_q.clone())
-                            || s.apps[i].entry.stem.ascii_lower_str().contains(pins_q.clone())
-                        if s.apps[i].pinned && match_pin {
-                            v.row_at("pin", i, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                                v.text("name", s.apps[i].entry.name, label_st)
-                                v.text("stem", s.apps[i].entry.stem, hint_st)
-                                v.space()
-                                if i > 0u64 {
-                                    v.button_styled("up", "Up", small_st, Msg.ReorderPin(i, i - 1u64))
-                                }
-                                if i + 1u64 < npins {
-                                    v.button_styled("down", "Down", small_st, Msg.ReorderPin(i, i + 1u64))
-                                }
-                                if npins > 1u64 {
-                                    v.button_styled("remove", "Remove", small_st, Msg.Remove(i))
-                                } else {
-                                    v.text("last", "Always kept", hint_st)
-                                }
-                            }
-                        }
-                    }
-                    v.rect("pin_div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: divider })
-                    v.text("add_t", "Add an application", sec_st)
-                    if s.available.len() == 0u64 {
-                        v.text("add_none", "Every launchable application found on this system is already pinned.", hint_st)
+        v.row("shell", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("sidebar", ui.Box { w: .Fixed { pt: 170.0 }, h: .Fill, style: side_st, gap: 6.0 }) { mut v =>
+                v.row("brand", ui.Box { w: .Fill, h: .Hug, gap: 9.0, align: .Center }) { mut v =>
+                    if !s.logo_img.is_none() {
+                        v.image("logo", ui.Size { w: 36.0, h: 36.0 }, s.logo_img)
                     } else {
-                        for j in 0..s.available.len() {
-                            let match_avail = pins_q.len == 0u64
-                                || s.available[j].name.ascii_lower_str().contains(pins_q.clone())
-                                || s.available[j].stem.ascii_lower_str().contains(pins_q.clone())
-                            if match_avail {
-                                v.row_at("avail", j, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                                    v.text("name", s.available[j].name, label_st)
-                                    v.text("stem", s.available[j].stem, hint_st)
-                                    v.space()
-                                    v.button_styled("add", "Add", small_st, Msg.AddApp(j))
+                        v.stack("logo_ph", ui.Box { w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 36.0 } }) { mut v =>
+                            v.rect("bg", ui.Box { w: .Fill, h: .Fill, style: logo_fallback })
+                            v.col("letter_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                                v.text("letter", "B", logo_letter)
+                            }
+                        }
+                    }
+                    v.col("brand_t", ui.Box { w: .Fill, h: .Hug, gap: 1.0, justify: .Center }) { mut v =>
+                        v.text("name", "BloodDock", brand_st)
+                        v.text("sub", "Preferences", sub_st)
+                    }
+                }
+                v.col("nav", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                    settings_nav_item(mut v, 0u64, "Appearance", "Theme, accent, icons", s.settings_tab, nav_on, nav_off, nav_sub_st, sub_on_st)
+                    settings_nav_item(mut v, 1u64, "Behavior", "Motion, auto-hide, clicks", s.settings_tab, nav_on, nav_off, nav_sub_st, sub_on_st)
+                    settings_nav_item(mut v, 2u64, "Previews", "Hover cards and delay", s.settings_tab, nav_on, nav_off, nav_sub_st, sub_on_st)
+                    settings_nav_item(mut v, 3u64, "Placements", "Edge, alignment, margin", s.settings_tab, nav_on, nav_off, nav_sub_st, sub_on_st)
+                    settings_nav_item(mut v, 4u64, "Pinned Applications", "Manage dock apps", s.settings_tab, nav_on, nav_off, nav_sub_st, sub_on_st)
+                    settings_nav_item(mut v, 5u64, "About", "Version and updates", s.settings_tab, nav_on, nav_off, nav_sub_st, sub_on_st)
+                }
+                v.space()
+                v.text("side_save", "Changes save automatically.", nav_sub_st)
+                v.text("side_ver", "v${APP_VERSION} · 7 new settings", nav_sub_st)
+            }
+            v.rect("side_div", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: divider })
+            v.col("content", ui.Box { w: .Fill, h: .Fill, gap: 10.0, pad: ui.Insets { left: 16.0, top: 14.0, right: 16.0, bottom: 12.0 } }) { mut v =>
+                v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Start }) { mut v =>
+                    v.col("titles", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                        v.text("title", page_title, title_st)
+                        v.text("sub", page_sub, sub_st)
+                    }
+                    v.button_styled("done_top", "Done", done_st, Msg.CloseSettings)
+                }
+                v.scroll("body", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+                    if s.settings_tab == 0u8 {
+                        v.col("appearance", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                            draw_settings_preview_card(s, mut v)
+                            v.col("surface_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 6.0 }) { mut v =>
+                                v.text("surface_t", "Surface", sec_st)
+                                settings_segments_row(mut v, "theme_row", "Theme", ["Midnight", "Graphite", "Blood"], st.theme_id.to_u64(), 300.0, label_st, |i| Msg.SetTheme(i))
+                                settings_segments_row(mut v, "style_row", "Dock style", ["Glass", "Solid", "Outline", "Neon"], st.style_id.to_u64(), 360.0, label_st, |i| Msg.SetStyle(i))
+                                settings_segments_row(mut v, "accent_row", "Accent color", ["Auto", "Red", "Blue", "Green", "Amber", "Violet", "Rose"], st.accent_id.to_u64(), 410.0, label_st, |i| Msg.SetAccent(i))
+                                settings_slider_row(mut v, "opacity_row", "Dock opacity", st.opacity_pct.to_f32(), ui.kit.SliderSpec { min: 40.0, max: 100.0, step: 5.0, width: 360.0 }, "${st.opacity_pct}%", label_st, val_st, |x| Msg.SetOpacity(x))
+                                settings_slider_row(mut v, "radius_row", "Corner radius", st.radius.to_f32(), ui.kit.SliderSpec { min: 12.0, max: 36.0, step: 2.0, width: 360.0 }, "${st.radius} px", label_st, val_st, |x| Msg.SetRadius(x))
+                            }
+                            v.col("icons_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 4.0 }) { mut v =>
+                                v.text("icons_t", "Icons & indicators", sec_st)
+                                settings_slider_row(mut v, "icon_row", "Icon size", st.icon_size.to_f32(), ui.kit.SliderSpec { min: 36.0, max: 56.0, step: 2.0, width: 360.0 }, "${st.icon_size} px", label_st, val_st, |x| Msg.SetIconSize(x))
+                                settings_slider_row(mut v, "zoom_row", "Magnification", st.zoom_pct.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 60.0, step: 5.0, width: 360.0 }, "${st.zoom_pct}%", label_st, val_st, |x| Msg.SetZoom(x))
+                                settings_slider_row(mut v, "spacing_row", "Icon spacing", st.spacing.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 6.0, step: 1.0, width: 360.0 }, "${st.spacing} px", label_st, val_st, |x| Msg.SetSpacing(x))
+                                settings_slider_row(mut v, "dock_size_row", "Dock padding", st.dock_size.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 24.0, step: 2.0, width: 360.0 }, "${st.dock_size} px", label_st, val_st, |x| Msg.SetDockSize(x))
+                                settings_switch_row(mut v, "sw_indicators", "Show running indicators", "Glowing dots or pills mark running and active apps; attention badges stay.", st.show_indicators, Msg.ToggleIndicators, hint_st)
+                                settings_segments_row(mut v, "indicator_row", "Indicator style", ["Dots", "Pills"], st.indicator_style.to_u64(), 170.0, label_st, |i| Msg.SetIndicatorStyle(i))
+                                settings_switch_row(mut v, "sw_separator", "Show pinned / running separator", "Thin hairline between pinned apps and running-only apps.", st.show_separator, Msg.ToggleSeparator, hint_st)
+                                settings_switch_row(mut v, "sw_autoadjust", "Auto-adjust size to fit the screen edge", "Shrinks spacing, then icons, instead of overflowing the edge.", st.auto_adjust, Msg.ToggleAutoAdjust, hint_st)
+                            }
+                        }
+                    } else if s.settings_tab == 1u8 {
+                        v.col("behavior", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                            v.col("motion_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 5.0 }) { mut v =>
+                                v.text("motion_t", "Motion", sec_st)
+                                settings_segments_row(mut v, "anim_style_row", "Hide / show animation", ["Glide", "Spring", "Snappy", "Instant"], st.anim_style.to_u64(), 320.0, label_st, |i| Msg.SetAnimStyle(i))
+                                settings_slider_row(mut v, "anim_ms_row", "Animation duration", st.anim_ms.to_f32(), ui.kit.SliderSpec { min: 80.0, max: 400.0, step: 20.0, width: 360.0 }, anim_txt, label_st, val_st, |x| Msg.SetAnimMs(x))
+                            }
+                            v.col("autohide_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 2.0 }) { mut v =>
+                                v.text("autohide_t", "Auto-hide", sec_st)
+                                settings_switch_row(mut v, "sw_autohide", "Auto-hide", "Hides off-screen until the pointer touches the screen edge.", st.auto_hide, Msg.ToggleAutoHide, hint_st)
+                                settings_switch_row(mut v, "sw_smarthide", "Intelligent auto-hide", "Stays visible on a clear desktop; hides only when a window overlaps.", st.smart_hide, Msg.ToggleSmartHide, hint_st)
+                                settings_slider_row(mut v, "delay_row", "Hide delay", st.hide_delay_ms.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 1200.0, step: 100.0, width: 360.0 }, delay_txt, label_st, val_st, |x| Msg.SetHideDelay(x))
+                                settings_slider_row(mut v, "trigger_row", "Edge trigger", st.edge_trigger.to_f32(), ui.kit.SliderSpec { min: 1.0, max: 12.0, step: 1.0, width: 360.0 }, trigger_txt, label_st, val_st, |x| Msg.SetEdgeTrigger(x))
+                                v.text("autohide_h", "Hover previews keep the dock open while the card is visible, even with auto-hide.", hint_st)
+                            }
+                            v.col("running_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 2.0 }) { mut v =>
+                                v.text("running_t", "Running apps & startup", sec_st)
+                                settings_switch_row(mut v, "sw_unpinned", "Show unpinned running apps", "When off, only pinned apps appear on the dock.", st.show_unpinned, Msg.ToggleShowUnpinned, hint_st)
+                                settings_switch_row(mut v, "sw_workspace_only", "Current workspace only", "Running apps and previews follow the active workspace.", st.workspace_only, Msg.ToggleWorkspaceOnly, hint_st)
+                                settings_switch_row(mut v, "sw_autostart", "Start BloodDock at login", "Creates the startup entry on Linux or Windows.", s.autostart, Msg.ToggleAutostart, hint_st)
+                            }
+                            v.col("clicks_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 0.0 }) { mut v =>
+                                v.text("clicks_t", "Clicks", sec_st)
+                                settings_switch_row(mut v, "sw_minimize", "Minimize the active app on click", "Clicking the active app minimizes it instead of refocusing it.", st.minimize_on_click, Msg.ToggleMinimize, hint_st)
+                            }
+                        }
+                    } else if s.settings_tab == 2u8 {
+                        v.col("previews", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                            v.col("preview_opts", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 4.0 }) { mut v =>
+                                v.text("preview_opts_t", "Hover window previews", sec_st)
+                                settings_switch_row(mut v, "sw_previews", "Show previews when hovering an app", "Every open window appears as a live tile; closed pinned apps show no card.", st.show_previews, Msg.TogglePreviews, hint_st)
+                                settings_slider_row(mut v, "preview_delay_row", "Preview delay", st.preview_delay_ms.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 1200.0, step: 50.0, width: 360.0 }, preview_delay_txt, label_st, val_st, |x| Msg.SetPreviewDelay(x))
+                            }
+                            v.col("info_visibility", ui.Box { w: .Fill, h: .Hug, style: info_st, gap: 4.0 }) { mut v =>
+                                v.text("iv_t", "Dock and preview stay visible together", info_title)
+                                v.text("iv_b", "Hovering the preview card keeps the dock open, even with auto-hide enabled, so you can click a window tile. Leaving both hides them together after the grace period.", info_body)
+                            }
+                            v.col("info_minimized", ui.Box { w: .Fill, h: .Hug, style: warn_st, gap: 4.0 }) { mut v =>
+                                v.text("im_t", "Minimized windows are included", warn_title)
+                                v.text("im_b", "Minimized windows show their latest captured frame with a Minimized hint instead of an empty placeholder. Clicking the tile restores and focuses that window.", warn_body)
+                            }
+                            v.col("preview_features", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 5.0 }) { mut v =>
+                                v.text("pf_t", "Interactive card behavior", sec_st)
+                                v.text("pf_1", "All open windows appear in one grid; one tile is large and larger counts grow columns.", hint_st)
+                                v.text("pf_2", "Click a tile to focus that window; click anywhere outside to dismiss immediately.", hint_st)
+                                v.text("pf_3", "Moving away fades the card after a short grace; moving to another icon restarts the delay.", hint_st)
+                                v.text("pf_4", "Card updates one tile per 50 ms tick (~20 fps) at the displayed tile resolution.", hint_st)
+                            }
+                        }
+                    } else if s.settings_tab == 3u8 {
+                        v.col("placement", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                            draw_settings_preview_card(s, mut v)
+                            v.col("placement_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 6.0 }) { mut v =>
+                                v.text("placement_t", "Screen placement", sec_st)
+                                settings_segments_row(mut v, "pos_row", "Screen edge", ["Bottom", "Top", "Left", "Right"], st.position.to_u64(), 360.0, label_st, |i| Msg.SetPosition(i))
+                                settings_segments_row(mut v, "align_row", "Alignment", ["Start", "Center", "End"], st.align.to_u64(), 260.0, label_st, |i| Msg.SetAlign(i))
+                                settings_slider_row(mut v, "margin_row", "Edge margin", st.edge_margin.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 24.0, step: 2.0, width: 360.0 }, "${st.edge_margin} px", label_st, val_st, |x| Msg.SetMargin(x))
+                                v.text("placement_h", "Left and Right docks stack icons vertically; Bottom and Top docks lay them out horizontally.", hint_st)
+                            }
+                        }
+                    } else if s.settings_tab == 4u8 {
+                        v.col("pins", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 5.0 }) { mut v =>
+                            v.row("pins_head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                                v.text("pins_t", "Pinned applications", sec_st)
+                                v.space()
+                                v.text("pins_count", "${npins} pinned · ${s.available.len()} available", hint_st)
+                            }
+                            v.text("pins_h", "Remove apps you do not need; the last pinned app is always kept so the dock stays recoverable. Running apps you have not pinned still appear on the dock.", hint_st)
+                            v.row("pins_search_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                v.col("pins_search_field_c", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                                    ui.kit.field(mut v, "pins_search_field", "Search pinned and available apps", s.pins_field, .Dark, |move c| Msg.PinsField(move c))
+                                }
+                                if pins_q.len > 0u64 {
+                                    v.button_styled("pins_clear", "Clear", small_st, Msg.ClearPinsQuery)
+                                }
+                            }
+                            for i in 0..s.apps.len() {
+                                let match_pin = pins_q.len == 0u64
+                                    || s.apps[i].entry.name.ascii_lower_str().contains(pins_q.clone())
+                                    || s.apps[i].entry.stem.ascii_lower_str().contains(pins_q.clone())
+                                if s.apps[i].pinned && match_pin {
+                                    v.row_at("pin", i, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                                        v.text("name", s.apps[i].entry.name, label_st)
+                                        v.text("stem", s.apps[i].entry.stem, hint_st)
+                                        v.space()
+                                        if i > 0u64 {
+                                            v.button_styled("up", "Up", small_st, Msg.ReorderPin(i, i - 1u64))
+                                        }
+                                        if i + 1u64 < npins {
+                                            v.button_styled("down", "Down", small_st, Msg.ReorderPin(i, i + 1u64))
+                                        }
+                                        if npins > 1u64 {
+                                            v.button_styled("remove", "Remove", small_st, Msg.Remove(i))
+                                        } else {
+                                            v.text("last", "Always kept", hint_st)
+                                        }
+                                    }
+                                }
+                            }
+                            v.rect("pin_div", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: divider })
+                            v.text("add_t", "Add an application", sec_st)
+                            if s.available.len() == 0u64 {
+                                v.text("add_none", "Every launchable application found on this system is already pinned.", hint_st)
+                            } else {
+                                for j in 0..s.available.len() {
+                                    let match_avail = pins_q.len == 0u64
+                                        || s.available[j].name.ascii_lower_str().contains(pins_q.clone())
+                                        || s.available[j].stem.ascii_lower_str().contains(pins_q.clone())
+                                    if match_avail {
+                                        v.row_at("avail", j, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                                            v.text("name", s.available[j].name, label_st)
+                                            v.text("stem", s.available[j].stem, hint_st)
+                                            v.space()
+                                            v.button_styled("add", "Add", add_st, Msg.AddApp(j))
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-                }
-            } else {
-                v.col("about", ui.Box { w: .Fill, h: .Hug, gap: 14.0 }) { mut v =>
-                    v.col("about_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 8.0 }) { mut v =>
-                        v.text("about_t", "About BloodDock", sec_st)
-                        v.text("about_tag", "Sleek application dock built in Blood", label_st)
-                        v.text("about_desc", "Pinned and running apps, all-window live previews, attention badges, themes, and dock styles on Linux and Windows 11.", hint_st)
-                        v.row("about_ver_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.col("about_ver_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Version", label_st) }
-                            v.text("about_ver_val", APP_VERSION, label_st)
-                        }
-                        v.row("about_platform_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.col("about_platform_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Platform", label_st) }
-                            v.text("about_platform_val", s.platform_label, label_st)
-                        }
-                        v.row("about_toolkit_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.col("about_toolkit_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Built with", label_st) }
-                            v.text("about_toolkit_val", "Blood + vendored ui toolkit", label_st)
-                        }
-                        v.row("about_lic_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.col("about_lic_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "License", label_st) }
-                            v.text("about_lic_val", "MIT", label_st)
-                        }
-                        v.row("about_repo_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.col("about_repo_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Project", label_st) }
-                            v.text("about_repo_val", "github.com/disc0nct/BloodDock", label_st)
-                        }
-                        v.text("about_changelog", "Release notes and changelog are published with each GitHub release; CHANGELOG.md ships beside the app.", hint_st)
-                    }
-                    v.col("updates_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 8.0 }) { mut v =>
-                        v.text("updates_t", "Updates", sec_st)
-                        v.row("current_version_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.col("ver_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Current version", label_st) }
-                            v.text("ver_val", APP_VERSION, label_st)
-                        }
-                        v.text("update_status", s.update_status, hint_st)
-                        v.row("update_actions", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.button_styled("check_updates", "Check for updates", reset_st, Msg.CheckUpdates)
-                            if s.update_available && !s.update_installed {
-                                v.button_styled("install_update", "Install update", done_st, Msg.InstallUpdate)
+                    } else {
+                        v.col("about", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                            v.col("about_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 7.0 }) { mut v =>
+                                v.text("about_t", "About BloodDock", sec_st)
+                                v.text("about_tag", "Sleek application dock built in Blood", label_st)
+                                v.text("about_desc", "Pinned and running apps, live window previews, attention badges, themes, and dock styles on Linux and Windows 11.", hint_st)
+                                v.row("about_ver_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                    v.col("about_ver_lab", ui.Box { w: .Fixed { pt: 126.0 }, h: .Hug }) { mut v => v.text("t", "Version", label_st) }
+                                    v.text("about_ver_val", APP_VERSION, label_st)
+                                }
+                                v.row("about_platform_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                    v.col("about_platform_lab", ui.Box { w: .Fixed { pt: 126.0 }, h: .Hug }) { mut v => v.text("t", "Platform", label_st) }
+                                    v.text("about_platform_val", s.platform_label, label_st)
+                                }
+                                v.row("about_toolkit_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                    v.col("about_toolkit_lab", ui.Box { w: .Fixed { pt: 126.0 }, h: .Hug }) { mut v => v.text("t", "Built with", label_st) }
+                                    v.text("about_toolkit_val", "Blood + vendored ui toolkit", label_st)
+                                }
+                                v.row("about_lic_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                    v.col("about_lic_lab", ui.Box { w: .Fixed { pt: 126.0 }, h: .Hug }) { mut v => v.text("t", "License", label_st) }
+                                    v.text("about_lic_val", "MIT", label_st)
+                                }
+                                v.row("about_repo_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                    v.col("about_repo_lab", ui.Box { w: .Fixed { pt: 126.0 }, h: .Hug }) { mut v => v.text("t", "Project", label_st) }
+                                    v.text("about_repo_val", "github.com/disc0nct/BloodDock", label_st)
+                                }
+                                v.text("about_changelog", "Release notes and changelog are published with each GitHub release; CHANGELOG.md ships beside the app.", hint_st)
+                            }
+                            v.col("updates_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 4.0 }) { mut v =>
+                                v.text("updates_t", "Updates", sec_st)
+                                v.row("current_version_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                    v.col("ver_lab", ui.Box { w: .Fixed { pt: 126.0 }, h: .Hug }) { mut v => v.text("t", "Current version", label_st) }
+                                    v.text("ver_val", APP_VERSION, label_st)
+                                }
+                                v.text("update_status", s.update_status, hint_st)
+                                v.row("update_actions", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                                    v.button_styled("check_updates", "Check for updates", reset_st, Msg.CheckUpdates)
+                                    if s.update_available && !s.update_installed {
+                                        v.button_styled("install_update", "Install update", done_st, Msg.InstallUpdate)
+                                    }
+                                }
+                                settings_switch_row(mut v, "sw_update_auto", "Check for updates on startup", "Updates come from GitHub Releases and are checksum-verified before installing.", st.update_auto_check, Msg.ToggleAutoUpdateCheck, hint_st)
                             }
                         }
-                        ui.kit.switch(mut v, "sw_update_auto", "Check for updates on startup", st.update_auto_check, Msg.ToggleAutoUpdateCheck, .Dark)
-                        v.text("updates_h", "Updates come from GitHub Releases and are checksum-verified before installing.", hint_st)
                     }
                 }
+                v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.text("foot_note", "Changes apply live and save automatically.", hint_st)
+                    v.space()
+                    v.button_styled("reset", "Reset to defaults", reset_st, Msg.ResetSettings)
+                }
             }
-        }
-        v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-            v.text("ver", "Changes apply live and save automatically. Unpinned running apps appear automatically.", hint_st)
-            v.space()
-            v.button_styled("reset", "Reset to defaults", reset_st, Msg.ResetSettings)
         }
     }
 }
@@ -1099,6 +1380,16 @@ fn draw_preview(s: State, mut v: ui.View<Msg>) {
         font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
         color: .Some(ui.Color.srgb(148, 158, 178, 1.0))
     })
+    let min_badge_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(10, 13, 20, 0.80))
+        radius: 6.0
+        border_w: 1.0
+        border: .Some(ui.Color.srgb(255, 255, 255, 0.18))
+    })
+    let min_txt_st = v.style(ui.Style {
+        font: ui.Font.sized(9.5, ui.FACE_MEDIUM)
+        color: .Some(ui.Color.srgb(228, 234, 244, 1.0))
+    })
     let bar_st = v.style(ui.Style {
         bg: .Some(ui.Color.srgb(214, 52, 72, 1.0))
         radius: 2.0
@@ -1138,6 +1429,7 @@ fn draw_preview(s: State, mut v: ui.View<Msg>) {
                                 let title_txt = if s.preview.items[wi].title.len > 0u64 { s.preview.items[wi].title.clone() } else { "Untitled window" }
                                 let ph_txt = if s.preview.items[wi].placeholder.len > 0u64 { s.preview.items[wi].placeholder.clone() } else { "No window preview" }
                                 let has_frame = s.preview.items[wi].has_frame && !s.preview.items[wi].img.is_none()
+                                let minimized = s.preview.items[wi].minimized && has_frame
                                 let img_id = s.preview.items[wi].img
                                 v.col_at("preview_win", wi, ui.Box { w: .Fixed { pt: layout.tile_w }, h: .Fixed { pt: layout.tile_h }, style: tile_st, gap: 4.0 }) { mut v =>
                                     v.stack("win_thumb", ui.Box { w: .Fill, h: .Fixed { pt: layout.thumb_h }, align: .Center, justify: .Center }) { mut v =>
@@ -1146,6 +1438,13 @@ fn draw_preview(s: State, mut v: ui.View<Msg>) {
                                         } else {
                                             v.col("thumb_ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                                                 v.text("ph", ph_txt, ph_st)
+                                            }
+                                        }
+                                        if minimized {
+                                            v.col("min_overlay", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Start, pad: ui.Insets.xy(6.0, 6.0) }) { mut v =>
+                                                v.col("min_badge", ui.Box { w: .Hug, h: .Hug, style: min_badge_st, pad: ui.Insets.xy(6.0, 2.0) }) { mut v =>
+                                                    v.text("min_txt", "Minimized", min_txt_st)
+                                                }
                                             }
                                         }
                                     }
@@ -1230,12 +1529,14 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.hide_since_ns = 0u64
             s.settings_icon_done = false
             s.logo_img = ui.ImageId.none()
+            for i in 0..s.apps.len() { s.apps[i].settings_icon = ui.ImageId.none() }
         }
         Msg.CloseSettings => {
             s.settings_open = false
             s.settings_placed = false
             s.settings_icon_done = false
             s.logo_img = ui.ImageId.none()
+            for i in 0..s.apps.len() { s.apps[i].settings_icon = ui.ImageId.none() }
             s.hover_on = false
             s.hover_idx = -1i64
             s.preview.candidate = -1i64
@@ -1252,6 +1553,13 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         Msg.SetAlign(i) => { s.settings.align = i.to_u8(); s.settings = s.settings.clamped(); s.settings_dirty = true }
         Msg.SetTheme(i) => { s.settings.theme_id = i.to_u8(); s.settings = s.settings.clamped(); s.settings_dirty = true }
         Msg.SetStyle(i) => { s.settings.style_id = i.to_u8(); s.settings = s.settings.clamped(); s.settings_dirty = true }
+        Msg.SetAccent(i) => { s.settings.accent_id = i.to_u8(); s.settings = s.settings.clamped(); s.settings_dirty = true }
+        Msg.SetOpacity(v) => { s.settings.opacity_pct = px_u64(v); s.settings = s.settings.clamped(); s.settings_dirty = true }
+        Msg.SetIndicatorStyle(i) => { s.settings.indicator_style = if i > 1u64 { 1u8 } else { i.to_u8() }; s.settings_dirty = true }
+        Msg.ToggleSeparator => { s.settings.show_separator = !s.settings.show_separator; s.settings_dirty = true }
+        Msg.TogglePreviews => { s.settings.show_previews = !s.settings.show_previews; s.settings_dirty = true }
+        Msg.SetPreviewDelay(v) => { s.settings.preview_delay_ms = px_u64(v); s.settings = s.settings.clamped(); s.settings_dirty = true }
+        Msg.ToggleShowUnpinned => { s.settings.show_unpinned = !s.settings.show_unpinned; s.settings_dirty = true }
         Msg.SetAnimStyle(i) => {
             s.settings.anim_style = if i > 3u64 { 3u8 } else { i.to_u8() }
             if s.settings.anim_style >= 3u8 && s.anim_active {
@@ -1289,7 +1597,7 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.autostart_dirty = true
             s.settings_dirty = true
         }
-        Msg.SetTab(i) => { s.settings_tab = if i > 4u64 { 0u8 } else { i.to_u8() } }
+        Msg.SetTab(i) => { s.settings_tab = if i > 5u64 { 0u8 } else { i.to_u8() } }
         Msg.Hover(i, pos) => {
             if !s.settings_open && s.menu_app < 0i64 {
                 s.hover_pos = pos
@@ -1476,17 +1784,35 @@ fn apply_action(mut s: State, action: Pending) needs { std.sys.Process, std.sys.
 
 fn upload_pending_icons(mut r: ui.app.Runner<Win, Msg>, mut s: State, win: Win) needs { ui.WindowHost } {
     for i in 0..s.apps.len() {
-        if !s.apps[i].rgba.is_empty() {
+        if s.apps[i].icon.is_none() && !s.apps[i].rgba.is_empty() {
             let uploaded = ui.ImageId.none()
             let ok = r.with_window(win, |mut sh| {
                 uploaded = sh.upload_image(s.apps[i].rgba.view_of(), 128u64, 128u64)
             })
             if ok && !uploaded.is_none() {
                 s.apps[i].icon = uploaded
-                s.apps[i].rgba.clear()
             }
         }
     }
+}
+
+/// Uploads app icons into the Settings window for the live dock preview card.
+fn upload_settings_icons(mut r: ui.app.Runner<Win, Msg>, mut s: State) -> bool needs { ui.WindowHost } {
+    if !r.is_open(.Settings) { return false }
+    let any = false
+    for i in 0..s.apps.len() {
+        if s.apps[i].settings_icon.is_none() && !s.apps[i].rgba.is_empty() {
+            let uploaded = ui.ImageId.none()
+            let ok = r.with_window(.Settings, |mut sh| {
+                uploaded = sh.upload_image(s.apps[i].rgba.view_of(), 128u64, 128u64)
+            })
+            if ok && !uploaded.is_none() {
+                s.apps[i].settings_icon = uploaded
+                any = true
+            }
+        }
+    }
+    any
 }
 
 fn release_preview_images(mut r: ui.app.Runner<Win, Msg>, ids: Vec<ui.ImageId>) needs { ui.WindowHost } {
@@ -1545,6 +1871,7 @@ fn refresh_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) -> bool needs {
                     title: s.preview.items[j].title.clone()
                     placeholder: s.preview.items[j].placeholder.clone()
                     has_frame: s.preview.items[j].has_frame
+                    minimized: s.preview.items[j].minimized
                     img: s.preview.items[j].img
                 })
             } else {
@@ -1601,26 +1928,36 @@ fn refresh_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) -> bool needs {
     let cap_h = layout.thumb_h.to_u64()
     let cap_bytes = cap_w * cap_h * 4u64
     let thumb: [u8; 196544] = [0u8; 196544]
-    let cap_ok = X11Dock.bd_preview_capture(wid, mut thumb, cap_w, cap_h) == 1i32
-    if cap_ok {
-        let old_id = s.preview.items[pick].img
-        let new_id = ui.ImageId.none()
-        let bytes: [u8] = thumb[0..cap_bytes]
-        let ok = r.with_window(.Preview, |mut sh| {
-            new_id = sh.replace_image(old_id, bytes, cap_w, cap_h)
-        })
-        if ok && !new_id.is_none() {
-            s.preview.items[pick].img = new_id
-            if !s.preview.items[pick].has_frame || s.preview.items[pick].placeholder.len > 0u64 {
-                changed = true
-                s.preview.items[pick].has_frame = true
-                s.preview.items[pick].placeholder = ""
-            }
-        } else if s.preview.items[pick].has_frame || s.preview.items[pick].placeholder != "Preview unavailable" {
-            s.preview.items[pick].img = ui.ImageId.none()
-            s.preview.items[pick].has_frame = false
-            s.preview.items[pick].placeholder = "Preview unavailable"
+    let cap_rc = X11Dock.bd_preview_capture(wid, mut thumb, cap_w, cap_h)
+    if cap_rc == 1i32 || cap_rc == 2i32 {
+        let now_min = cap_rc == 2i32
+        if s.preview.items[pick].minimized != now_min {
+            s.preview.items[pick].minimized = now_min
             changed = true
+        }
+        if now_min && s.preview.items[pick].has_frame && !s.preview.items[pick].img.is_none() {
+            // Minimized cached frame is already on screen; avoid re-uploading identical pixels.
+        } else {
+            let old_id = s.preview.items[pick].img
+            let new_id = ui.ImageId.none()
+            let bytes: [u8] = thumb[0..cap_bytes]
+            let ok = r.with_window(.Preview, |mut sh| {
+                new_id = sh.replace_image(old_id, bytes, cap_w, cap_h)
+            })
+            if ok && !new_id.is_none() {
+                s.preview.items[pick].img = new_id
+                if !s.preview.items[pick].has_frame || s.preview.items[pick].placeholder.len > 0u64 {
+                    changed = true
+                    s.preview.items[pick].has_frame = true
+                    s.preview.items[pick].placeholder = ""
+                }
+            } else if s.preview.items[pick].has_frame || s.preview.items[pick].placeholder != "Preview unavailable" {
+                s.preview.items[pick].img = ui.ImageId.none()
+                s.preview.items[pick].has_frame = false
+                s.preview.items[pick].minimized = false
+                s.preview.items[pick].placeholder = "Preview unavailable"
+                changed = true
+            }
         }
     } else if s.preview.items[pick].has_frame || s.preview.items[pick].placeholder != "Minimized or hidden" {
         let old_id = s.preview.items[pick].img
@@ -1631,6 +1968,7 @@ fn refresh_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) -> bool needs {
         }
         s.preview.items[pick].img = ui.ImageId.none()
         s.preview.items[pick].has_frame = false
+        s.preview.items[pick].minimized = false
         s.preview.items[pick].placeholder = "Minimized or hidden"
         changed = true
     }
@@ -1665,6 +2003,17 @@ fn place_preview_now(mut s: State) needs { X11Dock } {
     }
 }
 
+fn preview_pointer_hover(s: State, win_id: u64) -> bool needs { X11Dock } {
+    if !s.preview.visible || !s.preview.placed || s.preview.pos_w <= 0.0 || s.preview.pos_h <= 0.0 { return false }
+    X11Dock.bd_pointer_over_rect(win_id, s.preview.pos_x.to_i32(), s.preview.pos_y.to_i32(), s.preview.pos_w.to_i32(), s.preview.pos_h.to_i32()) == 1i32
+}
+
+/// Auto-hide keeps the dock open while an active preview card is open or the pointer is on it.
+fn preview_keeps_dock(s: State, win_id: u64) -> bool needs { X11Dock } {
+    if s.settings.show_previews && s.preview.visible && !s.preview.closing { return true }
+    preview_pointer_hover(s, win_id)
+}
+
 fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State, win_id: u64) needs { ui.WindowHost, X11Dock } {
     if !s.placed { return }
     s.preview.due = false
@@ -1686,7 +2035,7 @@ fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State, win_id: u64) nee
             r.invalidate(.Preview)
         }
         if s.preview.closing { return }
-        if s.settings_open || s.menu_app >= 0i64 || s.dock_hidden {
+        if !s.settings.show_previews || s.settings_open || s.menu_app >= 0i64 || s.dock_hidden {
             s.preview.begin_close(now)
             r.invalidate(.Preview)
             return
@@ -1717,7 +2066,7 @@ fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State, win_id: u64) nee
         } else {
             if s.hover_on && s.hover_idx >= 0i64 && s.hover_idx != s.preview.app && s.hover_idx.to_u64() < s.apps.len() {
                 let hi = s.hover_idx.to_u64()
-                if preview_eligible(s.apps[hi].proc_running, s.apps[hi].windows.len()) {
+                if s.settings.show_previews && preview_eligible(s.apps[hi].proc_running, s.apps[hi].windows.len()) {
                     s.preview.begin_close(now)
                     r.invalidate(.Preview)
                     return
@@ -1744,12 +2093,12 @@ fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State, win_id: u64) nee
         return
     }
     if !s.hover_on && s.preview.candidate < 0i64 { return }
-    let suppressed = s.settings_open || s.menu_app >= 0i64 || s.dock_hidden || s.press_idx >= 0i64
+    let suppressed = s.settings_open || s.menu_app >= 0i64 || s.dock_hidden || s.press_idx >= 0i64 || !s.settings.show_previews
     if s.settings_open || s.menu_app >= 0i64 {
         s.hover_on = false
         s.hover_idx = -1i64
     }
-    let hover_eligible = if s.hover_idx >= 0i64 && s.hover_idx.to_u64() < s.apps.len() {
+    let hover_eligible = if s.settings.show_previews && s.hover_idx >= 0i64 && s.hover_idx.to_u64() < s.apps.len() {
         let hi = s.hover_idx.to_u64()
         preview_eligible(s.apps[hi].proc_running, s.apps[hi].windows.len())
     } else {
@@ -1765,7 +2114,7 @@ fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State, win_id: u64) nee
         s.preview.since_ns = if want_idx >= 0i64 { now } else { 0u64 }
     }
     if want_idx < 0i64 { return }
-    if preview_dwell_ready(now, s.preview.since_ns) {
+    if preview_dwell_ready_for(now, s.preview.since_ns, s.settings.preview_delay_ms) {
         s.preview.show(want_idx, now)
         let _ = refresh_preview(mut r, mut s)
         place_preview_now(mut s)
@@ -2036,8 +2385,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                         }
                         snap_dock_anim(mut s)
                         let _ = X11Dock.bd_set_workspace_only(if s.settings.workspace_only { 1i32 } else { 0i32 })
-                        let _ = refresh_running(mut s.apps, s.available, wayland && !s.settings.workspace_only)
+                        let _ = refresh_running(mut s.apps, s.available, wayland && !s.settings.workspace_only, s.settings.show_unpinned)
                         upload_pending_icons(mut r, mut s, .Main)
+                        if s.settings.show_previews && !s.preview.visible && !s.preview.closing { let _ = X11Dock.bd_preview_prime() }
                         s.poll_due = false
                         place_dock(mut r, mut s, win_id)
                         if s.settings.smart_hide {
@@ -2066,8 +2416,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                             s.available = load_available_apps(pinned_stems(s.apps))
                             if s.settings_open { r.invalidate(.Settings) }
                         }
-                        let _ = refresh_running(mut s.apps, s.available, wayland && !s.settings.workspace_only)
+                        let _ = refresh_running(mut s.apps, s.available, wayland && !s.settings.workspace_only, s.settings.show_unpinned)
                         upload_pending_icons(mut r, mut s, .Main)
+                        if s.settings_open {
+                            let _ = upload_settings_icons(mut r, mut s)
+                            r.invalidate(.Settings)
+                        }
                         s.poll_due = false
                         r.invalidate(.Main)
                         raise_window(win_id)
@@ -2078,7 +2432,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                         s.hide_since_ns = 0u64
                         let _ = X11Dock.bd_set_workspace_only(if s.settings.workspace_only { 1i32 } else { 0i32 })
                         let old_len = s.apps.len()
-                        if refresh_running(mut s.apps, s.available, wayland && !s.settings.workspace_only) {
+                        if refresh_running(mut s.apps, s.available, wayland && !s.settings.workspace_only, s.settings.show_unpinned) {
                             if s.apps.len() != old_len && s.menu_app >= 0i64 {
                                 s.menu_app = -1i64
                                 s.menu_age = 0u64
@@ -2112,6 +2466,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                         if s.settings_open {
                             set_dock_hidden(mut s, false)
                             s.hide_since_ns = 0u64
+                            let _ = upload_settings_icons(mut r, mut s)
+                            r.invalidate(.Settings)
                         }
                         r.invalidate(.Main)
                         place_dock(mut r, mut s, win_id)
@@ -2144,13 +2500,18 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                     if s.poll_due {
                         s.poll_due = false
                         let old_len = s.apps.len()
-                        let apps_changed = refresh_running(mut s.apps, s.available, wayland && !s.settings.workspace_only)
+                        let apps_changed = refresh_running(mut s.apps, s.available, wayland && !s.settings.workspace_only, s.settings.show_unpinned)
+                        if s.settings.show_previews && !s.preview.visible && !s.preview.closing { let _ = X11Dock.bd_preview_prime() }
                         if apps_changed {
                             if s.apps.len() != old_len && s.menu_app >= 0i64 {
                                 s.menu_app = -1i64
                                 s.menu_age = 0u64
                             }
                             upload_pending_icons(mut r, mut s, .Main)
+                            if s.settings_open {
+                                let _ = upload_settings_icons(mut r, mut s)
+                                r.invalidate(.Settings)
+                            }
                             r.invalidate(.Main)
                         }
                         if s.settings.smart_hide {
@@ -2184,7 +2545,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                                     r.invalidate(.Main)
                                 }
                             } else {
-                                let ps = X11Dock.bd_pointer_inside(win_id, s.keep_x.to_i32(), s.keep_y.to_i32(), s.keep_w.to_i32(), s.keep_h.to_i32())
+                                let over_dock = X11Dock.bd_pointer_inside(win_id, s.keep_x.to_i32(), s.keep_y.to_i32(), s.keep_w.to_i32(), s.keep_h.to_i32()) == 1i32
+                                let preview_hold = preview_keeps_dock(s, win_id)
+                                let ps: i32 = if over_dock || preview_hold { 1i32 } else { 0i32 }
                                 if s.settings.smart_hide && ps == 0i32 {
                                     s.smart_overlap = X11Dock.bd_window_overlaps(s.show_x.to_i32(), s.show_y.to_i32(), s.show_w.to_i32(), s.show_h.to_i32()) == 1i32
                                 }
@@ -2241,6 +2604,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                             raise_window(win_id)
                         }
                         if r.is_open(.Settings) {
+                            if upload_settings_icons(mut r, mut s) { r.invalidate(.Settings) }
+                        }
+                        if r.is_open(.Settings) {
                             let tx = s.fr_x + (s.fr_w - 800.0) * 0.5
                             let top_y = s.vis_y + s.settings.edge_margin.to_f32() + s.height + 12.0
                             let ty = if s.settings.position == 1u8 {
@@ -2263,6 +2629,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                         if s.settings_icon_done || !s.logo_img.is_none() {
                             s.settings_icon_done = false
                             s.logo_img = ui.ImageId.none()
+                            for i in 0..s.apps.len() { s.apps[i].settings_icon = ui.ImageId.none() }
                         }
                         s.settings_placed = false
                         if s.settings_visible {

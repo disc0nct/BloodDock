@@ -1,6 +1,6 @@
 Package {
     name: "blooddock"
-    version: "1.3.9"
+    version: "1.4.0"
     entry: "blooddock.main"
     deps: [
         Dep { name: "ui", allow_ffi: true }

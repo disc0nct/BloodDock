@@ -1,5 +1,5 @@
 Name:           blooddock
-Version:        1.3.9
+Version:        1.4.0
 Release:        1
 Summary:        Sleek application dock built in Blood
 License:        MIT
@@ -15,7 +15,8 @@ Requires:       glib2
 %description
 BloodDock is a slim application dock for Linux desktops with pinned and
 running apps, continuous bell-curve magnification, glowing running
-indicators, tabbed Preferences, dock styles, and full off-screen auto-hide.
+indicators, sidebar Preferences with live preview, dock styles, and full
+off-screen auto-hide.
 
 %prep
 %autosetup
@@ -71,6 +72,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
+* Sat Dec 26 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.4.0-1
+- Keep the dock and interactive preview visible while hovering the preview with auto-hide or smart-hide enabled, add minimized-window preview frames, add seven dock customization settings, and redesign Preferences with a sidebar, live dock preview and new Previews tab.
+
 * Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.3.9-1
 - Embed the BloodDock brand icon in the Windows executable and UI host window class, and verify it in the Windows smoke test.
 

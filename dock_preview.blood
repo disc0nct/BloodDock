@@ -28,6 +28,8 @@ pub struct PreviewItem {
     pub title: str
     pub placeholder: str
     pub has_frame: bool
+    /// True when the frame comes from the minimized/hidden last-frame cache.
+    pub minimized: bool
     pub img: ui.ImageId
 }
 
@@ -37,6 +39,7 @@ pub fn PreviewItem.new(win: u64) -> PreviewItem {
         title: ""
         placeholder: "Capturing..."
         has_frame: false
+        minimized: false
         img: ui.ImageId.none()
     }
 }

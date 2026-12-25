@@ -39,7 +39,11 @@ Plain `key=value` lines. Unknown keys and malformed numeric values are ignored; 
 | `align` | `1` | `0` Start, `1` Center, `2` End | Alignment along the edge |
 | `theme_id` | `2` | `0` Midnight, `1` Graphite, `2` Blood | Color theme |
 | `style_id` | `3` | `0` Glass, `1` Solid, `2` Outline, `3` Neon | Dock surface style |
+| `accent_id` | `0` | `0` Auto, `1` Red, `2` Blue, `3` Green, `4` Amber, `5` Violet, `6` Rose | Accent override for active indicators (running indicators use a softer accent tint) and Outline/Neon rims (`0` follows the theme) |
+| `opacity_pct` | `100` | 40–100 | Dock surface opacity percentage |
 | `show_indicators` | `true` | `true` / `false` | Draw glowing running/active indicators |
+| `indicator_style` | `0` | `0` Dots, `1` Pills | Running/active indicator shape |
+| `show_separator` | `true` | `true` / `false` | Draw the hairline between pinned and running-only apps |
 | `minimize_on_click` | `true` | `true` / `false` | Clicking the active app minimizes its windows |
 | `auto_hide` | `false` | `true` / `false` | Full off-screen auto-hide until edge touch |
 | `smart_hide` | `false` | `true` / `false` | Hide only when a visible window overlaps the dock |
@@ -47,7 +51,10 @@ Plain `key=value` lines. Unknown keys and malformed numeric values are ignored; 
 | `anim_ms` | `220` | 80–400 | Hide/show animation duration in milliseconds |
 | `hide_delay_ms` | `0` | 0–1200 | Delay before auto-hide fires (monotonic-clock timed) |
 | `edge_trigger` | `3` | 1–12 | Edge reveal strip thickness in pixels |
+| `show_previews` | `true` | `true` / `false` | Show interactive hover window previews |
+| `preview_delay_ms` | `350` | 0–1200 | Hover dwell before the preview card appears (`0` is Instant) |
 | `workspace_only` | `false` | `true` / `false` | Show running apps/windows only from the current workspace |
+| `show_unpinned` | `true` | `true` / `false` | Show unpinned running apps; when false only pinned apps appear |
 | `dock_size` | `4` | 0–24 | Extra bar padding around icons (0 makes horizontal bars 68 px high at default icon size; 24 makes them 92 px) |
 | `auto_adjust` | `true` | `true` / `false` | Shrink spacing then icon size (min 20 px) to fit within 90% of the available screen edge |
 | `update_auto_check` | `true` | `true` / `false` | Check GitHub Releases for updates once at startup |
@@ -69,7 +76,11 @@ position=2
 align=1
 theme_id=2
 style_id=3
+accent_id=1
+opacity_pct=90
 show_indicators=true
+indicator_style=1
+show_separator=true
 minimize_on_click=true
 auto_hide=false
 smart_hide=true
@@ -77,7 +88,10 @@ anim_style=1
 anim_ms=280
 hide_delay_ms=300
 edge_trigger=6
+show_previews=true
+preview_delay_ms=350
 workspace_only=true
+show_unpinned=true
 ```
 
 ## Autostart entry
@@ -114,4 +128,5 @@ You can remove the file manually to fully delete the autostart entry. BloodDock 
 
 - Preferences changes apply immediately and save automatically.
 - Manually edited `apps.conf` or `settings.conf` files are loaded when BloodDock starts; restart BloodDock after editing.
-- `Preferences → Reset to defaults` restores default settings (including `dock_size=4`, `auto_adjust=true`, `update_auto_check=true`) and turns off start at login. Pinned apps are kept.
+- `Preferences → Reset to defaults` restores default settings (including `accent_id=0`, `opacity_pct=100`, `indicator_style=0`, `show_separator=true`, `show_previews=true`, `preview_delay_ms=350`, `show_unpinned=true`, `dock_size=4`, `auto_adjust=true`, `update_auto_check=true`) and turns off start at login. Pinned apps are kept.
+- Hover previews stay interactive when `auto_hide` or `smart_hide` is enabled: while the preview card is open or hovered the dock remains visible, and moving the pointer from the dock icon onto the card keeps both open until focus or dismissal.

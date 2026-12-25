@@ -62,6 +62,7 @@ int bd_win_window_icon(uint64_t win, unsigned char *out, size_t cap) {
 }
 
 static Display *bd_display(void);
+static void preview_cache_remove(Window w);
 
 /// True when the pointer is inside the given logical root-coordinate rectangle.
 int bd_pointer_over_rect(uint64_t win, int x, int y, int w, int h) {
@@ -169,10 +170,13 @@ static void bd_drain_events(Display *d) {
     while (XPending(d) > 0) {
         XNextEvent(d, &ev);
         switch (ev.type) {
+            case DestroyNotify:
+                preview_cache_remove((Window)ev.xdestroywindow.window);
+                g_overlap_dirty = 1;
+                break;
             case ConfigureNotify:
             case MapNotify:
             case UnmapNotify:
-            case DestroyNotify:
             case CreateNotify:
             case ReparentNotify:
                 g_overlap_dirty = 1;
@@ -650,23 +654,141 @@ static int g_preview_prev_th = 0;
 static int g_preview_prev_cw = 0;
 static int g_preview_prev_ch = 0;
 
-/// Fills `out` (RGBA8, w*h*4) with an aspect-fit thumbnail of the window drawable.
-/// Returns 1 when the window is viewable and captured, 0 when minimized/hidden/gone.
-int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w64, uint64_t h64) {
-    if (!out || win == 0u || w64 == 0u || h64 == 0u || w64 > 1024u || h64 > 1024u) return 0;
-    int tw = (int)w64;
-    int th = (int)h64;
+/* -------------------------------------------------------------------------- */
+/* Preview frame cache (minimized/hidden windows keep their last visible frame) */
+/* -------------------------------------------------------------------------- */
+
+#define BD_PREVIEW_CACHE_MAX 16
+#define BD_PRIME_TW 296
+#define BD_PRIME_TH 166
+#define BD_PRIME_BUDGET 2
+
+typedef struct {
+    Window win;
+    int tw;
+    int th;
+    unsigned char *rgba;
+    uint64_t tick;
+} PreviewCacheEntry;
+
+static PreviewCacheEntry g_pcache[BD_PREVIEW_CACHE_MAX];
+static int g_pcache_next = 0;
+static unsigned char *g_prime_buf = NULL;
+static int g_prime_next = 0;
+static uint64_t g_prime_last_ms = 0u;
+
+static void preview_cache_remove(Window w) {
+    if (!w) return;
+    for (int i = 0; i < BD_PREVIEW_CACHE_MAX; i++) {
+        if (g_pcache[i].win == w) {
+            free(g_pcache[i].rgba);
+            memset(&g_pcache[i], 0, sizeof g_pcache[i]);
+            return;
+        }
+    }
+}
+
+static void preview_cache_prune(Display *d, const long *ids, unsigned long count) {
+    for (int i = 0; i < BD_PREVIEW_CACHE_MAX; i++) {
+        Window w = g_pcache[i].win;
+        if (!w) continue;
+        int listed = 0;
+        for (unsigned long j = 0; j < count; j++) {
+            if ((Window)ids[j] == w) { listed = 1; break; }
+        }
+        XWindowAttributes wa;
+        if (!listed || !XGetWindowAttributes(d, w, &wa)) preview_cache_remove(w);
+    }
+}
+
+static uint64_t preview_cache_age(Window w) {
+    if (!w) return UINT64_MAX;
+    for (int i = 0; i < BD_PREVIEW_CACHE_MAX; i++) {
+        if (g_pcache[i].win == w && g_pcache[i].rgba) {
+            uint64_t now = bd_mono_ms();
+            return now >= g_pcache[i].tick ? now - g_pcache[i].tick : 0u;
+        }
+    }
+    return UINT64_MAX;
+}
+
+static void preview_cache_store(Window w, const unsigned char *rgba, int tw, int th) {
+    if (!w || !rgba || tw <= 0 || th <= 0) return;
     size_t need = (size_t)tw * (size_t)th * 4u;
-    if (cap < need) return 0;
-    Display *d = bd_display();
-    if (!d) return 0;
-    Window root = DefaultRootWindow(d);
-    Window w = (Window)win;
-    XWindowAttributes wa;
-    if (!XGetWindowAttributes(d, w, &wa)) return 0;
-    if (wa.map_state != IsViewable || wa.class != InputOutput || wa.width <= 0 || wa.height <= 0) return 0;
+    int slot = -1;
+    for (int i = 0; i < BD_PREVIEW_CACHE_MAX; i++) {
+        if (g_pcache[i].win == w) { slot = i; break; }
+    }
+    if (slot < 0) {
+        for (int i = 0; i < BD_PREVIEW_CACHE_MAX; i++) {
+            if (!g_pcache[i].win) { slot = i; break; }
+        }
+    }
+    if (slot < 0) {
+        slot = g_pcache_next;
+        g_pcache_next = (g_pcache_next + 1) % BD_PREVIEW_CACHE_MAX;
+    }
+    if (g_pcache[slot].win == w && g_pcache[slot].tw == tw && g_pcache[slot].th == th && g_pcache[slot].rgba) {
+        memcpy(g_pcache[slot].rgba, rgba, need);
+        g_pcache[slot].tick = bd_mono_ms();
+        return;
+    }
+    unsigned char *copy = (unsigned char *)malloc(need);
+    if (!copy) return;
+    memcpy(copy, rgba, need);
+    free(g_pcache[slot].rgba);
+    g_pcache[slot].win = w;
+    g_pcache[slot].tw = tw;
+    g_pcache[slot].th = th;
+    g_pcache[slot].rgba = copy;
+    g_pcache[slot].tick = bd_mono_ms();
+}
+
+static int preview_resample(const unsigned char *src, int sw, int sh, unsigned char *dst, int dw, int dh) {
+    if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return 0;
+    if (sw == dw && sh == dh) {
+        memcpy(dst, src, (size_t)dw * (size_t)dh * 4u);
+        return 1;
+    }
+    for (int y = 0; y < dh; y++) {
+        double fy = dh > 1 ? (double)y * (double)(sh - 1) / (double)(dh - 1) : 0.0;
+        int y0 = (int)floor(fy);
+        int y1 = y0 + 1 < sh ? y0 + 1 : y0;
+        double ty = fy - (double)y0;
+        for (int x = 0; x < dw; x++) {
+            double fx = dw > 1 ? (double)x * (double)(sw - 1) / (double)(dw - 1) : 0.0;
+            int x0 = (int)floor(fx);
+            int x1 = x0 + 1 < sw ? x0 + 1 : x0;
+            double tx = fx - (double)x0;
+            size_t i00 = ((size_t)y0 * (size_t)sw + (size_t)x0) * 4u;
+            size_t i10 = ((size_t)y0 * (size_t)sw + (size_t)x1) * 4u;
+            size_t i01 = ((size_t)y1 * (size_t)sw + (size_t)x0) * 4u;
+            size_t i11 = ((size_t)y1 * (size_t)sw + (size_t)x1) * 4u;
+            size_t di = ((size_t)y * (size_t)dw + (size_t)x) * 4u;
+            for (int c = 0; c < 3; c++) {
+                double top = src[i00 + (size_t)c] * (1.0 - tx) + src[i10 + (size_t)c] * tx;
+                double bot = src[i01 + (size_t)c] * (1.0 - tx) + src[i11 + (size_t)c] * tx;
+                dst[di + (size_t)c] = (unsigned char)(top * (1.0 - ty) + bot * ty + 0.5);
+            }
+            dst[di + 3u] = 255u;
+        }
+    }
+    return 1;
+}
+
+static int preview_cache_serve(Window w, unsigned char *out, int tw, int th) {
+    if (!w || !out) return 0;
+    for (int i = 0; i < BD_PREVIEW_CACHE_MAX; i++) {
+        if (g_pcache[i].win == w && g_pcache[i].rgba) {
+            return preview_resample(g_pcache[i].rgba, g_pcache[i].tw, g_pcache[i].th, out, tw, th);
+        }
+    }
+    return 0;
+}
+
+static int bd_window_is_iconic(Display *d, Window w) {
     Atom a_state = XInternAtom(d, "_NET_WM_STATE", True);
-    if (a_state != None && bd_has_atom(d, w, a_state, "_NET_WM_STATE_HIDDEN")) return 0;
+    if (a_state != None && bd_has_atom(d, w, a_state, "_NET_WM_STATE_HIDDEN")) return 1;
     Atom a_wmstate = XInternAtom(d, "WM_STATE", True);
     if (a_wmstate != None) {
         int f = 0;
@@ -676,9 +798,18 @@ int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w6
             int iconic = 0;
             if (f == 32 && n >= 1u && ((long *)data)[0] == IconicState) iconic = 1;
             XFree(data);
-            if (iconic) return 0;
+            if (iconic) return 1;
         }
     }
+    return 0;
+}
+
+/// Fills `out` (RGBA8, w*h*4) with an aspect-fit thumbnail of a viewable window drawable.
+static int preview_capture_viewable(Display *d, Window w, XWindowAttributes wa,
+                                    unsigned char *out, size_t cap, int tw, int th) {
+    size_t need = (size_t)tw * (size_t)th * 4u;
+    if (!out || cap < need) return 0;
+    Window root = DefaultRootWindow(d);
     for (size_t i = 0u; i < (size_t)tw * (size_t)th; i++) {
         out[i * 4u] = 10u;
         out[i * 4u + 1u] = 12u;
@@ -787,7 +918,7 @@ int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w6
                 XWindowAttributes pwa;
                 if (XGetWindowAttributes(d, pwin, &pwa) && pwa.map_state == IsViewable) {
                     int have_prev = g_preview_prev && g_preview_prev_cap >= need
-                        && g_preview_prev_win == win && g_preview_prev_tw == tw && g_preview_prev_th == th
+                        && g_preview_prev_win == (uint64_t)w && g_preview_prev_tw == tw && g_preview_prev_th == th
                         && g_preview_prev_cw == cw && g_preview_prev_ch == ch;
                     int sx0 = tx + cx;
                     int sy0 = ty + cy;
@@ -833,7 +964,7 @@ int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w6
     }
     if (g_preview_prev && g_preview_prev_cap >= need) {
         memcpy(g_preview_prev, out, need);
-        g_preview_prev_win = win;
+        g_preview_prev_win = (uint64_t)w;
         g_preview_prev_tw = tw;
         g_preview_prev_th = th;
         g_preview_prev_cw = cw;
@@ -843,6 +974,50 @@ int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w6
     }
     XDestroyImage(im);
     return 1;
+}
+
+/// Fills `out` with an aspect-fit thumbnail. Returns 1 for a live viewable capture,
+/// 2 when serving the minimized/hidden window's cached last frame, 0 when unavailable.
+int bd_preview_capture(uint64_t win, unsigned char *out, size_t cap, uint64_t w64, uint64_t h64) {
+    if (!out || win == 0u || w64 == 0u || h64 == 0u || w64 > 1024u || h64 > 1024u) return 0;
+    int tw = (int)w64;
+    int th = (int)h64;
+    size_t need = (size_t)tw * (size_t)th * 4u;
+    if (cap < need) return 0;
+    Display *d = bd_display();
+    if (!d) return 0;
+    Window w = (Window)win;
+    XWindowAttributes wa;
+    if (!XGetWindowAttributes(d, w, &wa)) {
+        preview_cache_remove(w);
+        return 0;
+    }
+    int viewable = wa.map_state == IsViewable && wa.class == InputOutput && wa.width > 0 && wa.height > 0;
+    if (viewable && !bd_window_is_iconic(d, w)) {
+        if (preview_capture_viewable(d, w, wa, out, cap, tw, th)) {
+            preview_cache_store(w, out, tw, th);
+            return 1;
+        }
+        return 0;
+    }
+    if (preview_cache_serve(w, out, tw, th)) return 2;
+    return 0;
+}
+
+static void preview_seed_before_minimize(Display *d, Window w) {
+    if (!d || !w) return;
+    XWindowAttributes wa;
+    if (!XGetWindowAttributes(d, w, &wa)) return;
+    if (wa.map_state != IsViewable || wa.class != InputOutput || wa.width <= 0 || wa.height <= 0) return;
+    if (bd_window_is_iconic(d, w)) return;
+    size_t need = (size_t)BD_PRIME_TW * (size_t)BD_PRIME_TH * 4u;
+    if (!g_prime_buf) {
+        g_prime_buf = (unsigned char *)malloc(need);
+        if (!g_prime_buf) return;
+    }
+    if (preview_capture_viewable(d, w, wa, g_prime_buf, need, BD_PRIME_TW, BD_PRIME_TH)) {
+        preview_cache_store(w, g_prime_buf, BD_PRIME_TW, BD_PRIME_TH);
+    }
 }
 
 static int bd_class_ignored(Display *d, Window w) {
@@ -885,6 +1060,123 @@ static unsigned long bd_cardinal_one(Display *d, Window w, Atom prop) {
     if (f == 32 && n >= 1) v = (unsigned long)((long *)data)[0] & 0xFFFFFFFFul;
     XFree(data);
     return v;
+}
+
+static int preview_prime_take(Display *d, Window w, XWindowAttributes wa) {
+    size_t need = (size_t)BD_PRIME_TW * (size_t)BD_PRIME_TH * 4u;
+    if (!g_prime_buf) {
+        g_prime_buf = (unsigned char *)malloc(need);
+        if (!g_prime_buf) return 0;
+    }
+    if (!preview_capture_viewable(d, w, wa, g_prime_buf, need, BD_PRIME_TW, BD_PRIME_TH)) return 0;
+    preview_cache_store(w, g_prime_buf, BD_PRIME_TW, BD_PRIME_TH);
+    return 1;
+}
+
+/// Captures visible normal X11 windows into the preview cache at a small fixed size so
+/// minimized windows still show their last visible frame. Mirrors native/dock_win.c:
+/// foreground window first, uncached windows next, then one rotating cached window.
+int bd_preview_prime(void) {
+    Display *d = bd_display();
+    if (!d) return 0;
+    uint64_t now = bd_mono_ms();
+    if (g_prime_last_ms != 0u && now >= g_prime_last_ms && now - g_prime_last_ms < 500u) return 0;
+    g_prime_last_ms = now;
+    Window root = DefaultRootWindow(d);
+    Atom a_client = XInternAtom(d, "_NET_CLIENT_LIST", True);
+    if (a_client == None) return 0;
+    int f = 0;
+    unsigned long count = 0;
+    unsigned char *data = bd_prop(d, root, a_client, XA_WINDOW, &f, &count);
+    if (!data) return 0;
+    if (f != 32 || count > 4096) {
+        preview_cache_prune(d, NULL, 0u);
+        XFree(data);
+        return 0;
+    }
+    long *ids = (long *)data;
+    preview_cache_prune(d, ids, count);
+    if (count == 0) { XFree(data); return 0; }
+    Atom a_type = XInternAtom(d, "_NET_WM_WINDOW_TYPE", True);
+    Atom a_state = XInternAtom(d, "_NET_WM_STATE", True);
+    Atom a_cur = XInternAtom(d, "_NET_CURRENT_DESKTOP", True);
+    Atom a_win = XInternAtom(d, "_NET_WM_DESKTOP", True);
+    unsigned long current = 0xFFFFFFFFul;
+    if (g_workspace_only && a_cur != None) current = bd_cardinal_one(d, root, a_cur);
+    Window items[32];
+    XWindowAttributes attrs[32];
+    int n = 0;
+    for (unsigned long i = 0; i < count && n < 32; i++) {
+        Window win = (Window)ids[i];
+        if (!win) continue;
+        if (bd_class_ignored(d, win)) continue;
+        if (bd_has_atom(d, win, a_type, "_NET_WM_WINDOW_TYPE_DOCK")
+            || bd_has_atom(d, win, a_type, "_NET_WM_WINDOW_TYPE_DESKTOP")
+            || bd_has_atom(d, win, a_type, "_NET_WM_WINDOW_TYPE_TOOLBAR")
+            || bd_has_atom(d, win, a_type, "_NET_WM_WINDOW_TYPE_POPUP_MENU")
+            || bd_has_atom(d, win, a_type, "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU")
+            || bd_has_atom(d, win, a_type, "_NET_WM_WINDOW_TYPE_TOOLTIP")
+            || bd_has_atom(d, win, a_type, "_NET_WM_WINDOW_TYPE_NOTIFICATION")
+            || bd_has_atom(d, win, a_type, "_NET_WM_WINDOW_TYPE_COMBO")
+            || bd_has_atom(d, win, a_type, "_NET_WM_WINDOW_TYPE_DND")
+            || bd_has_atom(d, win, a_state, "_NET_WM_STATE_SKIP_TASKBAR")
+            || bd_has_atom(d, win, a_state, "_NET_WM_STATE_HIDDEN")) continue;
+        if (g_workspace_only && a_win != None && current != 0xFFFFFFFFul) {
+            unsigned long wd = bd_cardinal_one(d, win, a_win);
+            if (wd != 0xFFFFFFFFul && wd != current
+                && !bd_has_atom(d, win, a_state, "_NET_WM_STATE_STICKY")) continue;
+        }
+        XWindowAttributes wa;
+        if (!XGetWindowAttributes(d, win, &wa)) continue;
+        if (wa.map_state != IsViewable || wa.override_redirect || wa.class != InputOutput
+            || wa.width <= 0 || wa.height <= 0) continue;
+        if (bd_window_is_iconic(d, win)) continue;
+        items[n] = win;
+        attrs[n] = wa;
+        n++;
+    }
+    XFree(data);
+    if (n == 0) return 0;
+    size_t need = (size_t)BD_PRIME_TW * (size_t)BD_PRIME_TH * 4u;
+    if (!g_prime_buf) {
+        g_prime_buf = (unsigned char *)malloc(need);
+        if (!g_prime_buf) return 0;
+    }
+    Window active = 0;
+    Atom a_active = XInternAtom(d, "_NET_ACTIVE_WINDOW", True);
+    if (a_active != None) {
+        int af = 0;
+        unsigned long an = 0;
+        unsigned char *ad = bd_prop(d, root, a_active, XA_WINDOW, &af, &an);
+        if (ad) {
+            if (af == 32 && an >= 1u) active = (Window)((long *)ad)[0];
+            XFree(ad);
+        }
+    }
+    int active_idx = -1;
+    for (int i = 0; i < n; i++) {
+        if (items[i] == active) { active_idx = i; break; }
+    }
+    int captured = 0;
+    if (active_idx >= 0) {
+        uint64_t age = preview_cache_age(items[active_idx]);
+        if (age == UINT64_MAX || age > 800u) captured += preview_prime_take(d, items[active_idx], attrs[active_idx]);
+    }
+    for (int i = 0; i < n && captured < BD_PRIME_BUDGET; i++) {
+        if (i == active_idx) continue;
+        if (preview_cache_age(items[i]) == UINT64_MAX) captured += preview_prime_take(d, items[i], attrs[i]);
+    }
+    if (captured == 0) {
+        for (int k = 0; k < n; k++) {
+            int idx = (g_prime_next + k) % n;
+            if (preview_cache_age(items[idx]) != UINT64_MAX) {
+                captured += preview_prime_take(d, items[idx], attrs[idx]);
+                g_prime_next = (idx + 1) % n;
+                break;
+            }
+        }
+    }
+    return captured;
 }
 
 static int bd_window_overlaps_raw(Display *d, int x, int y, int w, int h) {
@@ -1000,6 +1292,7 @@ int bd_focus(unsigned long win) {
 int bd_minimize(unsigned long win) {
     Display *d = bd_display();
     if (!d || !win) return 0;
+    preview_seed_before_minimize(d, (Window)win);
     XIconifyWindow(d, (Window)win, DefaultScreen(d));
     XFlush(d);
     return 1;
