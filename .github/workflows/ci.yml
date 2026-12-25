@@ -12,6 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check Linux/Windows source and metadata parity
+        run: python3 tests/check_platform_parity.py
+
       - name: Install Linux build, package, and Xvfb test dependencies
         run: |
           sudo apt-get update
@@ -81,6 +84,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check Linux/Windows source and metadata parity
+        shell: pwsh
+        run: |
+          python tests/check_platform_parity.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install Blood 0.0.22 Windows toolchain
         shell: pwsh

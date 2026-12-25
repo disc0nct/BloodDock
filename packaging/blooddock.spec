@@ -1,5 +1,5 @@
 Name:           blooddock
-Version:        1.3.0
+Version:        1.3.1
 Release:        1
 Summary:        Sleek application dock built in Blood
 License:        MIT
@@ -71,6 +71,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
+* Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.3.1-1
+- Add Linux/Windows parity guard, synchronized version metadata checks, and CI parity steps on both runners.
+
 * Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.3.0-1
 - Add Windows updater, UWP app discovery, virtual-desktop filtering, drag reorder, SVG fallback, preview buffer/texture reuse, installer uninstall support, and Linux Xvfb smoke tests.
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.1] - 2026-12-25
+
+### Added
+
+- Linux/Windows platform parity gate (`tests/check_platform_parity.py`): verifies that every `bd_*` FFI hook declared in `dock_runtime.blood` is defined in both `native/dock_x11.c` and `native/dock_win.c`, that version metadata in `package.blood`, `dock_runtime.blood`, `packaging/`, `docs/`, and `CHANGELOG.md` matches, and that CI covers check/test/lint/build/packaging/smoke and the parity gate on both Linux and Windows runners.
+- CI now runs the parity gate on both the Ubuntu and Windows jobs, alongside the existing `blood check`, `blood test`, `blood lint`, Linux package/smoke, and Windows GUI-subsystem checks.
+- Documented the parity rules in `AGENTS.md` and `docs/development.md` so future changes keep shared Blood logic, platform hooks, docs, versions, and verification in sync.
+
 ## [1.3.0] - 2026-12-25
 
 ### Added

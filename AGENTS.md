@@ -11,3 +11,11 @@ Every verified working change must be released:
 3. Rebuild `dist/BloodDock-<version>-windows-x64.zip`, and Linux packages when a Linux build environment is available.
 4. Commit the change and version bump, tag `v<version>`, push `main` and the tag, and publish a GitHub release with the built artifacts and matching release notes.
 5. If only Windows could be built, say so plainly in the release notes: keep Linux docs/commands version-agnostic and note that the last Linux packages remain on their earlier release.
+
+## Platform Parity
+
+Linux and Windows are co-equal targets and must stay in sync:
+
+- Shared behavior lives in the Blood sources (`main.blood`, `dock_model.blood`, `dock_runtime.blood`, `dock_settings.blood`, `dock_preview.blood`). Platform-specific behavior goes behind `bd_*` hooks declared in `pub extern service X11Dock` (`dock_runtime.blood`) and implemented or safely stubbed in both `native/dock_x11.c` and `native/dock_win.c`.
+- Any feature or fix touching one platform must be checked against the other, reflected in both Linux docs (`docs/user-guide.md`, `docs/installation.md`, `docs/troubleshooting.md`, `docs/architecture.md`) and Windows docs (`docs/windows.md`), and covered by shared model tests where possible.
+- Run `python tests/check_platform_parity.py` before every release. Both the Linux and Windows jobs in `.github/workflows/ci.yml` must pass on the same commit, and version metadata (`package.blood`, `dock_runtime.blood`, `packaging/`, `docs/`, `CHANGELOG.md`) must stay synchronized.

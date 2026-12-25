@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${VERSION:-1.3.0}"
+VERSION="${VERSION:-1.3.1}"
 RELEASE="${RELEASE:-1}"
 MAINTAINER="disc0nct <disc0nct@users.noreply.github.com>"
 

@@ -15,7 +15,7 @@ BloodDock is a single Blood application compiled to a native Linux executable wi
 | `native/dock_x11.c` | Native Linux X11/EWMH helper linked into the Blood binary, with safe stubs for Windows-only hooks |
 | `native/dock_win.c` | Native Windows Win32 helper (dock window, snapshots, Start Menu/UWP apps and icons, virtual-desktop filtering, launch, Startup `.lnk`, premultiplied updater workers, preview capture) |
 | `package.blood`, `workspace.blood`, `package.lock`, `blood-lint.json` | Blood package/workspace metadata, FFI link configuration, and lint allowlist |
-| `tests/` | Linux Xvfb/xfwm4/lavapipe live smoke script and Python inspector |
+| `tests/` | Linux Xvfb/xfwm4/lavapipe live smoke script and Python inspector, plus the Linux/Windows FFI/version/CI parity gate |
 | `.github/workflows/ci.yml` | Linux build/package/smoke CI and Windows check/test/build/subsystem CI |
 | `vendor/` | Vendored Blood UI workspace packages (`ui`, `ui.app`, `ui.tokens`, etc.) |
 | `packaging/` | Debian/RPM build script, wrapper, desktop entry, AppStream metainfo, RPM spec, Windows PowerShell build/install scripts |

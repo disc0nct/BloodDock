@@ -58,7 +58,18 @@ env DISPLAY=:99 XDG_CONFIG_HOME=/tmp/blooddock-test ./run.sh
 bash tests/linux_smoke.sh ./BloodDock
 ```
 
-The server build environment runs Blood under QEMU (`-cpu max`) because the host lacks AVX2/BMI2; first-frame shader compilation under lavapipe can take several seconds, so the smoke test waits up to 60 s for dock placement. `.github/workflows/ci.yml` runs `blood check`, `blood test`, `blood build`, packaging, and the live smoke test on Ubuntu, plus check/test/build and a Windows GUI-subsystem check on `windows-latest`.
+The server build environment runs Blood under QEMU (`-cpu max`) because the host lacks AVX2/BMI2; first-frame shader compilation under lavapipe can take several seconds, so the smoke test waits up to 60 s for dock placement. `.github/workflows/ci.yml` runs parity, `blood check`, `blood test`, `blood lint`, `blood build`, packaging, and the live smoke test on Ubuntu, plus parity, check/test/lint, build, and a Windows GUI-subsystem check on `windows-latest`.
+
+### Platform parity gate
+
+Linux and Windows are co-equal targets. Run the parity gate locally before committing or releasing:
+
+```sh
+python tests/check_platform_parity.py
+# expected: PLATFORM_PARITY_OK version=1.3.1 ffi=27 backends=linux+windows ci=linux+windows
+```
+
+It verifies that every `bd_*` FFI hook declared in `pub extern service X11Dock` is defined in both `native/dock_x11.c` and `native/dock_win.c`, that version metadata in `package.blood`, `dock_runtime.blood`, `packaging/`, `docs/windows.md`, `docs/installation.md`, and `CHANGELOG.md` matches, and that CI runs check/test/lint/build/packaging/smoke plus this gate on both Linux and Windows runners. Both CI jobs must pass on the same commit before tagging a release.
 
 Useful checks in the virtual display: placement on all four edges, hide/show animation progress and overshoot, auto-hide delay and trigger widths, vertical action strip width (`144 px` when open), workspace filtering across EWMH desktops, dock-size/auto-fit geometry, Preferences live preview, hover-preview dwell/card placement across all four edges, and updater check/download flow against a local fixture server with a fake `pkexec` in `PATH`.
 
@@ -84,7 +95,8 @@ Useful checks in the virtual display: placement on all four edges, hide/show ani
 
 1. Add the C function to both backends (or a stub returning a safe value on the other platform) and a declaration in `pub extern service X11Dock` in `dock_runtime.blood`.
 2. Keep the symbol prefix `bd_*` to match the package FFI filter.
-3. Compile-check with the local clang and X11 headers:
+3. Run `python tests/check_platform_parity.py` to confirm both backends provide every declared hook.
+4. Compile-check with the local clang and X11 headers:
 
 ```sh
 source dev-env.sh
@@ -105,6 +117,7 @@ Native Windows builds run on Windows 11 with Blood's Windows toolchain; see [Win
 
 ```sh
 source dev-env.sh
+python tests/check_platform_parity.py
 blood check blooddock.main
 blood test dock_model_tests.blood
 blood lint
