@@ -23,13 +23,13 @@ A hairline separator appears between pinned applications and running-only applic
 
 ### Hover window previews
 
-Rest the pointer on a dock icon for about 350 ms and a rounded preview card floats above a bottom/top dock or beside a left/right dock. The card shows:
+Rest the pointer on a running or open dock icon for about 350 ms and a rounded preview card floats above a bottom/top dock or beside a left/right dock. Closed pinned apps do not show a preview card. The card shows:
 
-- a live thumbnail (refreshed about 4 times per second) of the app's active window, falling back to its first open window
+- a smooth live thumbnail (refreshed up to ~30 times per second at 296×166) of the app's active window, falling back to its first open window
 - the app name
 - the window title
 
-If the app is pinned but not running, or has no open window, the card shows a placeholder such as **Not running** or **No open window**. A minimized or hidden window shows **Window minimized or hidden** instead of a stale thumbnail.
+Previews appear only for running or open apps; closed pinned apps show no card. A running app with no open window shows **Running in background** / **No open window**. A minimized or hidden window shows **Window minimized or hidden** instead of a stale thumbnail.
 
 The card is a non-activating, click-through floating panel: it never takes keyboard focus or intercepts clicks. It disappears as soon as the pointer leaves the icon, and is suppressed while the action strip, Preferences, or auto-hide is active. Moving to another icon resets the 350 ms delay.
 

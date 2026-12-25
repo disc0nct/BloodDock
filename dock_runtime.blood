@@ -34,7 +34,7 @@ pub fn os_is_windows() -> bool needs { std.sys.Env } {
 }
 
 /// Current application version shown by the updater UI.
-pub const APP_VERSION: str = "1.2.0";
+pub const APP_VERSION: str = "1.2.1";
 
 /// File locations for the dock.
 pub struct DockPaths {

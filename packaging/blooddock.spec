@@ -1,5 +1,5 @@
 Name:           blooddock
-Version:        1.2.0
+Version:        1.2.1
 Release:        1
 Summary:        Sleek application dock built in Blood
 License:        MIT
@@ -71,6 +71,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
+* Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.2.1-1
+- Windows: start without a console window, remove the dark Mica fill around rounded dock corners, and preview only running/open apps.
+
 * Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.2.0-1
 - Add hover window previews (non-activating live thumbnail card with app name and window title).
 

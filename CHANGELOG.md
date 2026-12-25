@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.1] - 2026-12-25
+
+### Fixed
+
+- Windows: `BloodDock.exe` is now linked as a GUI-subsystem executable, so launching it starts the dock directly without opening a console/terminal window.
+- Windows: floating dock and preview panels no longer request the DWM Mica backdrop, removing the dark rectangular fill around the rounded dock corners.
+- Hover previews now appear only for running or open apps; closed pinned apps no longer show a preview card or a "Not running" placeholder.
+- Hover preview thumbnails now capture at 296×166 (1:1 with the card) and refresh every 33 ms (~30 fps) instead of 160×90 at 250 ms (~4 fps), removing blur and choppiness.
+
 ## [1.2.0] - 2026-12-25
 
 ### Added

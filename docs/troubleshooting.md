@@ -82,11 +82,11 @@ Preferences is positioned with EWMH `_NET_MOVERESIZE_WINDOW`. Some window manage
 
 - Rest the pointer on an icon for at least **350 ms**. Moving between icons restarts the delay.
 - The preview is suppressed while the action strip, Preferences, or auto-hide is active.
-- An app with no open windows shows a **Not running**, **Running in background**, or **No open window** placeholder; a minimized or hidden window shows **Window minimized or hidden** instead of a stale image.
+- Closed pinned apps show no preview card. A running app with no open window shows **Running in background** / **No open window**; a minimized or hidden window shows **Window minimized or hidden** instead of a stale image.
 
 ### Thumbnail is blank, frozen, or only updates slowly
 
-- The thumbnail refreshes about four times per second by design. On Linux it captures the X11 window drawable; on non-composited X11 desktops, parts of a window covered by other windows (including the preview card itself) may show stale or dark pixels. Enabling the desktop compositor gives the cleanest capture.
+- The thumbnail refreshes up to ~30 times per second while the preview card is visible. On Linux it captures the X11 window drawable; on non-composited X11 desktops, parts of a window covered by other windows (including the preview card itself) may show stale or dark pixels. Enabling the desktop compositor gives the cleanest capture.
 - On Windows capture is best-effort through `PrintWindow` with a screen-DC fallback. Protected/DRM windows, some UWP apps, and minimized windows may return a blank frame or placeholder.
 - The preview card is intentionally click-through and never takes focus; clicking or scrolling on it has no effect.
 

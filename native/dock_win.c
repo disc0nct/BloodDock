@@ -26,6 +26,12 @@
 #include <string.h>
 #include <wchar.h>
 
+// Launch as a Windows GUI app so double-clicking BloodDock.exe never opens a console.
+#if defined(_WIN32)
+#pragma comment(linker, "/SUBSYSTEM:WINDOWS")
+#pragma comment(linker, "/ENTRY:mainCRTStartup")
+#endif
+
 #ifndef DWMWA_CLOAKED
 #define DWMWA_CLOAKED 14
 #endif

@@ -5,14 +5,14 @@ const SETTINGS_TITLE: str = "BloodDock Settings"
 const PREVIEW_TITLE: str = "BloodDock Preview"
 const PREVIEW_CARD_W: f32 = 320.0
 const PREVIEW_CARD_H: f32 = 252.0
-const PREVIEW_THUMB_W: u64 = 160u64
-const PREVIEW_THUMB_H: u64 = 90u64
+const PREVIEW_THUMB_W: u64 = 296u64
+const PREVIEW_THUMB_H: u64 = 166u64
 const PREVIEW_RADIUS: i32 = 16i32
 const FOOT_H: f32 = 8.0
 const POLL_MS: i64 = 1000
 const WATCH_MS: i64 = 60
 const ANIM_MS: i64 = 16
-const PREVIEW_MS: i64 = 50
+const PREVIEW_MS: i64 = 33
 
 const TINTS: [u32; 8] = [
     0xE0565Bu32, 0xE08A3Cu32, 0xD6B23Cu32, 0x43A463u32,
@@ -1197,12 +1197,12 @@ fn refresh_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.Wind
             let parsed = std.text.from_utf8_slice(tbuf[0..tn.to_u64()]) catch { std.Malformed { .. } => "" }
             win_title = parsed.trim().clone()
         }
-        let thumb: [u8; 57600] = [0u8; 57600]
+        let thumb: [u8; 196544] = [0u8; 196544]
         let cap_ok = X11Dock.bd_preview_capture(target, mut thumb, PREVIEW_THUMB_W, PREVIEW_THUMB_H) == 1i32
         if cap_ok && r.is_open(.Preview) {
             let old_id = s.preview_img
             let new_id = ui.ImageId.none()
-            let bytes: [u8] = thumb[0..57600u64]
+            let bytes: [u8] = thumb[0..196544u64]
             let ok = r.with_window(.Preview, |mut sh| {
                 new_id = sh.replace_image(old_id, bytes, PREVIEW_THUMB_W, PREVIEW_THUMB_H)
             })
@@ -1224,8 +1224,8 @@ fn refresh_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.Wind
         s.preview_placeholder = "Window minimized or hidden".clone()
     } else {
         let running = s.apps[idx].proc_running
-        s.preview_title = if running { "Running in background".clone() } else { "Not running".clone() }
-        s.preview_placeholder = if running { "No open window".clone() } else { "No open windows".clone() }
+        s.preview_title = if running { "Running in background".clone() } else { "No open window".clone() }
+        s.preview_placeholder = "No open window".clone()
     }
 }
 
@@ -1260,7 +1260,13 @@ fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.Windo
     if !s.hover_on && !s.preview_visible && s.preview_candidate < 0i64 { return }
     let now = ui.WindowHost.now_ns()
     let suppressed = s.settings_open || s.menu_app >= 0i64 || s.dock_hidden
-    let want_idx: i64 = if s.hover_on && !suppressed && s.hover_idx >= 0i64 && s.hover_idx.to_u64() < s.apps.len() {
+    let hover_eligible = if s.hover_idx >= 0i64 && s.hover_idx.to_u64() < s.apps.len() {
+        let hi = s.hover_idx.to_u64()
+        preview_eligible(s.apps[hi].proc_running, s.apps[hi].windows.len())
+    } else {
+        false
+    }
+    let want_idx: i64 = if s.hover_on && !suppressed && hover_eligible {
         s.hover_idx
     } else {
         -1i64

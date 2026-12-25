@@ -16,7 +16,7 @@
 - **Pinned + running apps** — desktop-entry discovery, icon themes, and running-only icons after a hairline separator; Start Menu discovery and cached shell icons on Windows.
 - **Smart first run** — starts with your web browser, file manager, terminal, and text editor pinned.
 - **Smooth zoom** — continuous bell-curve magnification with springy neighbour spacing.
-- **Hover window previews** — rest on an icon for 350 ms to see a live ~4 fps thumbnail of its active (or first) window with the app name and window title; the card never steals focus or clicks and hides when the pointer leaves.
+- **Hover window previews** — rest on a running or open app for 350 ms to see a smooth ~30 fps thumbnail of its active (or first) window with the app name and window title; the card never steals focus or clicks and hides when the pointer leaves. Closed pinned apps do not show previews.
 - **Dock size + auto-fit** — adjust bar thickness with the Dock size slider; Auto-adjust size shrinks icons and spacing to stay within 90% of the screen edge.
 - **Smooth hide/show motion** — animated edge slides in Glide, Spring, Snappy, or Instant styles with adjustable duration.
 - **Blood + Neon by default** — Blood, Midnight, and Graphite themes with Glass, Solid, Outline, and Neon finishes.
@@ -33,7 +33,7 @@
 | Action | Result |
 |---|---|
 | Left click | Launch, focus, or minimize the active app |
-| Hover | Smooth bell-curve zoom; rest 350 ms for a live window preview card |
+| Hover | Smooth bell-curve zoom; rest 350 ms on a running app for a live preview card |
 | Middle click | New window/instance |
 | Right click | Action strip: Open, New, Close, Pin (running apps) / Unpin (pinned apps), Settings, Quit, Back |
 | Right click → Settings | Tabbed Preferences with live dock preview |
@@ -44,7 +44,7 @@ Configuration lives in `~/.config/blooddock` on Linux or `%APPDATA%\blooddock` o
 ## Platforms
 
 - **Linux** — X11/EWMH dock for Debian, Ubuntu, Linux Mint, Fedora, RHEL, and openSUSE; Wayland sessions run through XWayland.
-- **Windows 11 (preview)** — native Win32/D3D12 host with Start Menu app discovery, cached shell icons, portable ZIP, PowerShell installer, and best-effort window previews.
+- **Windows 11 (preview)** — native Win32/D3D12 host that starts without a console window, with Start Menu app discovery, cached shell icons, portable ZIP, PowerShell installer, and best-effort window previews for running apps.
 
 Install steps, build prerequisites, and Windows preview limitations live in [Installation](docs/installation.md), [Development](docs/development.md), and [Windows 11](docs/windows.md).
 

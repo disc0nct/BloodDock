@@ -389,11 +389,17 @@ test "dock zoom curve is local, symmetric and continuous" {
 
 test "hover window preview dwell, window choice and card placement" {
     assert preview_delay_ms() == 350u64
-    assert preview_refresh_ms() == 250u64
+    assert preview_refresh_ms() == 33u64
     assert !preview_dwell_ready(1_000_000_000u64, 0u64)
     assert !preview_dwell_ready(1_349_999_999u64, 1_000_000_000u64)
     assert preview_dwell_ready(1_350_000_000u64, 1_000_000_000u64)
     assert !preview_dwell_ready(999_999_999u64, 1_000_000_000u64)
+
+    // Closed pinned apps are not previewable; running apps and open windows are.
+    assert !preview_eligible(false, 0u64)
+    assert preview_eligible(true, 0u64)
+    assert preview_eligible(false, 1u64)
+    assert preview_eligible(true, 3u64)
 
     let wins: Vec<u64> = []
     wins.push(0x30u64)

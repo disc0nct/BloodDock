@@ -36,7 +36,7 @@ Run `./install.sh` to expose a source build in the desktop menu and `~/.local/bi
 - updater version comparison, release metadata parsing, checksum parsing, and package-kind choice
 - hide-delay nanosecond conversion
 - autostart desktop-entry generation and enabled-state parsing
-- hover-preview dwell timing, active/first window selection, and four-edge card placement/clamping
+- hover-preview dwell timing, running-app eligibility, active/first window selection, and four-edge card placement/clamping
 
 Keep new pure logic in `dock_settings.blood` or `dock_model.blood` so it can be unit-tested. UI and X11 behavior are validated with a virtual X server:
 
@@ -62,7 +62,7 @@ Useful checks in the virtual display: placement on all four edges, hide/show ani
 - Add the message to `Msg` in `main.blood`.
 - Handle it in `on()`; avoid doing native/IO work there unless needed.
 - For runner/native work, set a State flag in `on()` and process it in the post-turn loop in `main()`.
-- Declare repeating timers in `shell()` only while their feature is active (as with `autohide`, `anim`, and the 50 ms `preview` tick used only while hovering or previewing) so idle turns stay cheap.
+- Declare repeating timers in `shell()` only while their feature is active (as with `autohide`, `anim`, and the 33 ms `preview` tick used only while hovering or previewing) so idle turns stay cheap.
 
 ## Native helper changes
 
@@ -83,7 +83,7 @@ Hover-preview native hooks are `bd_place_preview` (move/shape/raise and click-th
 
 ## Windows 11 build
 
-Native Windows builds run on Windows 11 with Blood's Windows toolchain; see [Windows 11](windows.md) for prerequisites, PowerShell scripts, and preview limitations.
+Native Windows builds run on Windows 11 with Blood's Windows toolchain; see [Windows 11](windows.md) for prerequisites, PowerShell scripts, and preview limitations. The Windows executable links with `/SUBSYSTEM:WINDOWS` (via linker directives in `native/dock_win.c`) so it starts without a console window; keep that directive when changing the Windows backend or linker flags. Floating panel windows skip the DWM system backdrop in the vendored Windows UI host so transparent rounded corners stay clean.
 
 ## Packaging and release checks
 

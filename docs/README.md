@@ -42,7 +42,7 @@ Open Preferences by right-clicking any dock icon and choosing **Settings**.
 | Default theme / style | Blood / Neon |
 | Default pins | Web browser, file manager, terminal, text editor |
 | Hide/show motion | Glide, Spring, Snappy, Instant with adjustable duration |
-| Hover preview | 350 ms dwell → click-through live window thumbnail card with app name and window title |
+| Hover preview | 350 ms dwell → click-through ~30 fps 296×166 live thumbnail card for running/open apps, with app name and window title |
 | Auto-hide | Full off-screen auto-hide or intelligent overlap-only auto-hide, with delay and edge trigger controls |
 | Configuration | `~/.config/blooddock/settings.conf` and `apps.conf` |
 | Packages | `.deb`, `.rpm`, and `SHA256SUMS` releases |
