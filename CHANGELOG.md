@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.8] - 2026-12-25
+
+### Changed
+
+- **Smart auto-hide smoke coverage:** `tests/linux_smoke.py` and `tests/windows_smoke.ps1` now verify intelligent auto-hide hide/reveal timing with `smart_hide=true`, `hide_delay_ms=0`, and a probe window moved onto and away from the dock across three poll phases. Linux drives the probe through `_NET_MOVERESIZE_WINDOW`; Windows isolates the dock by minimizing other desktop windows and restores them afterward. Smoke output now includes `autohide=<hide>ms/<show>ms`, and both platforms fail if hiding or revealing exceeds 500 ms. The Linux smoke also reports an informational 2 s single-core `idle_cpu` sample while `smart_hide` is active.
+- No application/runtime code changed in this release; it packages the v1.3.7 auto-hide fix with the new regression checks.
+
 ## [1.3.7] - 2026-12-25
 
 ### Fixed

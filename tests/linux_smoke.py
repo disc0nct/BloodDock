@@ -68,6 +68,20 @@ class Geometry(ctypes.Structure):
     ]
 
 
+class XClientMessageEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int),
+        ("display", ctypes.c_void_p),
+        ("window", ctypes.c_ulong),
+        ("message_type", ctypes.c_ulong),
+        ("format", ctypes.c_int),
+        ("data", ctypes.c_long * 5),
+        ("pad", ctypes.c_long * 12),
+    ]
+
+
 class Smoke:
     def __init__(self, binary):
         self.binary = str(Path(binary).resolve())
@@ -140,6 +154,10 @@ class Smoke:
         lib.XCloseDisplay.restype = ctypes.c_int
         lib.XFlush.argtypes = [ctypes.c_void_p]
         lib.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        lib.XInternAtom.restype = ctypes.c_ulong
+        lib.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
+        lib.XSendEvent.restype = ctypes.c_int
         err_handler = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
         self._xerr_cb = err_handler(lambda _d, _e: 0)
         lib.XSetErrorHandler.argtypes = [err_handler]
@@ -187,7 +205,7 @@ class Smoke:
             "show_indicators=true\n"
             "minimize_on_click=true\n"
             "auto_hide=false\n"
-            "smart_hide=false\n"
+            "smart_hide=true\n"
             "anim_style=3\n"
             "anim_ms=0\n"
             "hide_delay_ms=0\n"
@@ -380,6 +398,34 @@ class Smoke:
         self.x11.XFlush(self.dpy)
         self.x11.XSync(self.dpy, 0)
 
+    def move_window(self, win, x, y, w, h):
+        atom = self.x11.XInternAtom(self.dpy, b"_NET_MOVERESIZE_WINDOW", 0)
+        ev = XClientMessageEvent()
+        ev.type = 33
+        ev.display = self.dpy
+        ev.window = win
+        ev.message_type = atom
+        ev.format = 32
+        # gravity=0, source=pager (2), x/y/width/height present.
+        ev.data[0] = (2 << 12) | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11)
+        ev.data[1] = int(x)
+        ev.data[2] = int(y)
+        ev.data[3] = int(w)
+        ev.data[4] = int(h)
+        self.x11.XSendEvent(
+            self.dpy, self.root, 0, (1 << 20), ctypes.byref(ev),
+        )
+        self.x11.XSync(self.dpy, 0)
+
+    def poll_dock(self, predicate, timeout):
+        start = time.time()
+        while time.time() - start < timeout:
+            dg = self.geometry(self.dock_win)
+            if dg and predicate(dg):
+                return (time.time() - start) * 1000.0, dg
+            time.sleep(0.005)
+        return -1.0, self.geometry(self.dock_win)
+
     def pixel(self, px, py):
         import struct
         if shutil.which("xwd") is None:
@@ -507,9 +553,43 @@ class Smoke:
         if self.find_window("BloodDock Preview"):
             self.fail("preview did not hide on hover-out")
 
+        self.debug("smart auto-hide")
+        probe_x = max(0, g.x - 80)
+        probe_y = max(0, g.y - 120)
+        max_hide = 0.0
+        max_show = 0.0
+        for pause_ms in (0, 350, 700):
+            if pause_ms:
+                time.sleep(pause_ms / 1000.0)
+            self.move_window(self.probe_win, probe_x, probe_y, 400, 240)
+            hide_ms, dg = self.poll_dock(lambda q: q.y >= SCREEN_H, 1.5)
+            if hide_ms < 0 or hide_ms > 500.0:
+                self.fail(f"smart auto-hide did not hide promptly: ms={hide_ms:.0f} dock={dg and (dg.x, dg.y, dg.w, dg.h)}")
+            max_hide = max(max_hide, hide_ms)
+            self.move_window(self.probe_win, 100, 100, 400, 240)
+            show_ms, dg = self.poll_dock(lambda q: abs(q.y - g.y) <= 1 and q.x == g.x, 1.5)
+            if show_ms < 0 or show_ms > 500.0:
+                self.fail(f"smart auto-hide did not reveal promptly: ms={show_ms:.0f} dock={dg and (dg.x, dg.y, dg.w, dg.h)}")
+            max_show = max(max_show, show_ms)
+
+        # Informational native-CPU sample with smart_hide active after settling.
+        time.sleep(0.8)
+        def dock_cpu_ms():
+            raw = Path(f"/proc/{self.dock.pid}/stat").read_text()
+            rest = raw[raw.rfind(")") + 2:].split()
+            ticks = int(rest[11]) + int(rest[12])
+            return ticks * 1000.0 / os.sysconf("SC_CLK_TCK")
+        cpu0 = dock_cpu_ms()
+        cpu_t0 = time.monotonic()
+        time.sleep(2.0)
+        cpu1 = dock_cpu_ms()
+        cpu_elapsed_ms = (time.monotonic() - cpu_t0) * 1000.0
+        idle_cpu_pct = max(0.0, cpu1 - cpu0) / cpu_elapsed_ms * 100.0
+
         print(
             f"LINUX_SMOKE_OK dock={g.x},{g.y},{g.w}x{g.h} "
-            f"corner={corner} center={center} preview={pg.w}x{pg.h}"
+            f"corner={corner} center={center} preview={pg.w}x{pg.h} "
+            f"autohide={max_hide:.0f}ms/{max_show:.0f}ms idle_cpu={idle_cpu_pct:.2f}%"
         )
 
 

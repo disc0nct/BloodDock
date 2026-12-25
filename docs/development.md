@@ -53,7 +53,7 @@ env DISPLAY=:99 XDG_CONFIG_HOME=/tmp/blooddock-test ./run.sh
 
 ### Linux live smoke test and CI
 
-`tests/linux_smoke.sh [binary]` runs `tests/linux_smoke.py` against a real Linux binary with Xvfb, xfwm4, xterm, and the lavapipe software Vulkan ICD when available. It verifies the dock moves on-screen from its off-screen initial position, transparent rounded corners, no preview for a closed pinned app, a live interactive preview card for a running app, and preview hiding on hover-out. Run it with:
+`tests/linux_smoke.sh [binary]` runs `tests/linux_smoke.py` against a real Linux binary with Xvfb, xfwm4, xterm, and the lavapipe software Vulkan ICD when available. It verifies the dock moves on-screen from its off-screen initial position, transparent rounded corners, no preview for a closed pinned app, a live interactive preview card for a running app, preview hiding on hover-out, and intelligent auto-hide hide/reveal latency (`smart_hide=true`, `hide_delay_ms=0`) while the xterm probe is moved onto and away from the dock through `_NET_MOVERESIZE_WINDOW` across three poll phases (`<=500 ms` each; reported as `autohide=<hide>ms/<show>ms`, plus an informational 2 s single-core `idle_cpu=<percent>%` sample from `/proc/<dock>/stat` while `smart_hide` is active). Run it with:
 
 ```sh
 bash tests/linux_smoke.sh ./BloodDock
@@ -65,7 +65,7 @@ The server build environment runs Blood under QEMU (`-cpu max`) because the host
 powershell -ExecutionPolicy Bypass -File .\tests\windows_smoke.ps1 -Binary .\.windows-build\BloodDock.exe
 ```
 
-It launches BloodDock with an isolated temporary `%APPDATA%`, verifies the dock window is placed and uses the DirectComposition alpha path (`mode=dcomp region=0,0,0` with a round radius hit-test property) or the rounded-region fallback (`mode=region region=3,0,1`), checks that a second launch exits cleanly and logs `BloodDock is already running.`, then cleans up both processes and the temp config.
+It launches BloodDock with an isolated temporary `%APPDATA%`, verifies the dock window is placed and uses the DirectComposition alpha path (`mode=dcomp region=0,0,0` with a round radius hit-test property) or the rounded-region fallback (`mode=region region=3,0,1`), checks that a second launch exits cleanly and logs `BloodDock is already running.`, then isolates the desktop by minimizing other windows (restoring them in `finally`), launches a `smart_hide=true` / `hide_delay_ms=0` dock, moves a temporary probe window onto and away from it across three poll phases, asserts hide/reveal `<=500 ms` (`autohide=<hide>ms/<show>ms`), and cleans up processes and the temp config.
 
 `.github/workflows/ci.yml` runs parity, `blood check`, `blood test`, `blood lint`, `blood build`, packaging, and the live smoke test on Ubuntu, plus parity, check/test/lint, build, a Windows GUI-subsystem check, and the live Windows smoke test on `windows-latest`.
 
@@ -75,7 +75,7 @@ Linux and Windows are co-equal targets. Run the parity gate locally before commi
 
 ```sh
 python tests/check_platform_parity.py
-# expected: PLATFORM_PARITY_OK version=1.3.7 ffi=30 backends=linux+windows ci=linux+windows
+# expected: PLATFORM_PARITY_OK version=1.3.8 ffi=30 backends=linux+windows ci=linux+windows
 ```
 
 It verifies that every `bd_*` FFI hook declared in `pub extern service X11Dock` is defined in both `native/dock_x11.c` and `native/dock_win.c`, that `package.blood` has matching Linux and Windows link targets with `-std=c23` and the shared `bd_*` symbol filter, that version metadata in `package.blood`, `dock_runtime.blood`, `packaging/`, `docs/windows.md`, `docs/installation.md`, and `CHANGELOG.md` matches, and that CI runs check/test/lint/build/packaging plus both live smoke tests and this gate on Linux and Windows runners. Both CI jobs must pass on the same commit before tagging a release.

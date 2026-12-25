@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.3.8" date="2026-12-25">
+      <description>
+        <p>Adds Linux and Windows live smoke-test coverage for intelligent auto-hide hide/reveal timing, packaged with the 1.3.7 runtime fix.</p>
+      </description>
+    </release>
     <release version="1.3.7" date="2026-12-25">
       <description>
         <p>Makes intelligent auto-hide react immediately when a window moves onto or away from the dock by refreshing overlap state on the 60 ms watch tick with event-invalidated native caching on Linux and Windows.</p>
