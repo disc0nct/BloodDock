@@ -278,10 +278,12 @@ class Smoke:
             if self.dock.poll() is not None:
                 self.fail(f"BloodDock exited early: {self.dock.returncode}")
             last_g = self.geometry(self.dock_win)
-            if last_g and (last_g.x != 0 or last_g.y != 0):
+            if last_g and 0 <= last_g.x < SCREEN_W and 0 <= last_g.y < SCREEN_H:
                 break
             time.sleep(0.25)
         self.debug(f"placed geometry={last_g and (last_g.x, last_g.y, last_g.w, last_g.h)}")
+        if not last_g or not (0 <= last_g.x < SCREEN_W and 0 <= last_g.y < SCREEN_H):
+            self.fail(f"BloodDock did not move on-screen: {last_g and (last_g.x, last_g.y, last_g.w, last_g.h)}")
         if os.environ.get("SMOKE_DEBUG"):
             for w in self.list_windows():
                 g = self.geometry(w[0])

@@ -9,8 +9,9 @@ Each application tile is one of:
 - a pinned application from `apps.conf`, always shown
 - a running-only application, shown while it has a window or running process
 - a pinned application that is also running, with a glowing indicator
+- a tile whose window requests attention, marked with a pulsing amber badge until that app is focused
 
-A hairline separator appears between pinned applications and running-only applications when both are present.
+A hairline separator appears between pinned applications and running-only applications when both are present. Icons fade and spring into place when an app opens or closes, and running/attention indicators cross-fade as app state changes.
 
 Running-only applications resolve their own icons instead of showing a placeholder: on Windows regular windows use the actual process executable icon, UWP windows resolve the hosted package AUMID icon, and Start Menu shortcuts extract their shortcut icon; on Linux unknown window classes try icon-theme candidates derived from `WM_CLASS` before falling back to a monogram tile. On Windows 11 the DirectComposition rounded dock border is alpha-composited and anti-aliased, with transparent corner clicks passing through.
 
@@ -28,15 +29,15 @@ Running-only applications resolve their own icons instead of showing a placehold
 
 Rest the pointer on a running or open dock icon for about 350 ms and a rounded preview card floats above a bottom/top dock or beside a left/right dock. Closed pinned apps do not show a preview card. The card shows:
 
-- a smooth live thumbnail (refreshed up to ~30 times per second at 296×166) of the app's active window, falling back to its first open window
-- the app name
-- the window title
+- every open window of the app at once as a live thumbnail tile in a grid, with no paging arrows; a single window uses one large tile, and multi-window apps grow columns and rows so all windows stay visible
+- the app name and window count
+- each tile's window title under its thumbnail
 
-Previews appear only for running or open apps; closed pinned apps show no card. A running app with no open window shows **Running in background** / **No open window**. A minimized or hidden window shows **Window minimized or hidden** instead of a stale thumbnail.
+Previews appear only for running or open apps; closed pinned apps show no card. A running app with no open window shows **Running in background** / **No open window**. A minimized or hidden window tile shows **Minimized or hidden** instead of a stale thumbnail.
 
-The card is a non-activating, click-through floating panel: it never takes keyboard focus or intercepts clicks. It disappears as soon as the pointer leaves the icon, and is suppressed while the action strip, Preferences, or auto-hide is active. Opening or closing Preferences clears stale hover state so a card cannot reappear while the pointer is elsewhere. Moving to another icon resets the 350 ms delay. When an app has several windows, the active window is shown, falling back to the first open window; a multi-window picker is not implemented yet.
+The card is interactive without stealing focus. Hovering the card keeps it open and a live hover bridge lets you move from the dock icon to the card; moving away fades it out smoothly after a short grace period. Click a window tile to focus that window and fade the preview away. Clicking anywhere outside the card dismisses it immediately. The card is suppressed while the action strip, Preferences, or auto-hide is active; opening or closing Preferences clears stale hover state so a card cannot reappear while the pointer is elsewhere. Moving to another icon dismisses the current preview and resets the 350 ms delay.
 
-On Linux the thumbnail is captured from the X11 window drawable; on Windows it uses a best-effort Win32 window capture. Composited desktops and normal app windows give the smoothest results. See [Troubleshooting](troubleshooting.md#hover-window-preview) if a thumbnail is blank.
+On Linux thumbnails are captured from X11 window drawables; on Windows they use best-effort Win32 window captures and refresh at most two tiles per ~30 fps tick so many-window previews stay smooth. Composited desktops and normal app windows give the smoothest results. See [Troubleshooting](troubleshooting.md#hover-window-preview) if a thumbnail is blank.
 
 ### App action strip
 
@@ -62,14 +63,14 @@ Use the tabs to reach each group:
 ### Appearance
 
 - **Theme** — Midnight, Graphite, or Blood
-- **Dock style** — Glass, Solid, Outline, or Neon
+- **Dock style** — Glass (translucent tinted glass with rim highlight and sheen), Solid (opaque surface with crisp hairline and drop shadow), Outline (dark glass with an accent rim and glow), or Neon (vivid accent-rimmed luminous glass)
 - **Icon size** — 36 to 56 px
 - **Dock size** — 0 to 24 px extra bar padding around icons (horizontal height / vertical width), independent of icon size
 - **Auto-adjust size** — when enabled (default), tightens icon spacing first, then shrinks effective icon size down to 20 px when the dock would exceed 90% of the available screen edge; restores your configured size when space returns
 - **Magnification** — 0 to 60 % hover zoom
 - **Icon spacing** — 0 to 6 px between icons
 - **Corner radius** — 12 to 36 px rounded pill corners
-- **Show running indicators** — toggle glowing indicators
+- **Show running indicators** — toggle glowing running indicators; the amber attention badge for windows that request attention stays visible until the app is focused
 - **Minimize the active app on click** — toggle click-to-minimize behavior
 - **Auto-hide** — full off-screen hiding with edge reveal
 - **Intelligent auto-hide** — visible on a clear desktop; hides only when a visible window overlaps the dock
@@ -103,6 +104,7 @@ Left and Right docks stack icons vertically; Bottom and Top docks lay icons hori
 
 ### Pinned Applications
 
+- Use the **Search pinned and available apps** field to filter both lists by app name or id (case-insensitive); **Clear** restores the full lists
 - Review pinned apps and remove any except the last remaining pinned app
 - Reorder pinned apps with the **Up** and **Down** buttons (or drag a pinned icon on the dock)
 - Add any discovered launchable application (Start Menu shortcuts and packaged UWP/Microsoft Store apps on Windows)
@@ -124,7 +126,7 @@ Hide/show motion slides the dock window itself along its placement edge. An anim
 | Snappy | Fast ease-out motion that settles quickly |
 | Instant | No animation; jumps directly between shown and hidden positions |
 
-Reversing direction mid-animation starts from the current visual offset instead of snapping. Animations work on all four edges and for both auto-hide modes.
+Reversing direction mid-animation starts from the current visual offset instead of snapping. Animations work on all four edges and for both auto-hide modes. App tiles also fade/slide in with a spring when a new app appears and fade out when an app exits, independent of the dock hide/show style.
 
 ## Auto-hide behavior
 

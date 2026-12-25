@@ -1016,7 +1016,9 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
     }
     vals[vi++] = ev_mask;
     s->xwin = xcb_generate_id(s->xcb);
-    xcb_create_window(s->xcb, XCB_COPY_FROM_PARENT, s->xwin, scr->root, 0, 0, (uint16_t)s->w_pt, (uint16_t)s->h_pt, 0,
+    // Start off-screen; BloodDock places the window explicitly before it becomes visible,
+    // avoiding a first-frame flash in the top-left corner.
+    xcb_create_window(s->xcb, XCB_COPY_FROM_PARENT, s->xwin, scr->root, -32000, -32000, (uint16_t)s->w_pt, (uint16_t)s->h_pt, 0,
                       XCB_WINDOW_CLASS_INPUT_OUTPUT, scr->root_visual, mask, vals);
     uint32_t tlen = (uint32_t)strlen(s->title);
     xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, XCB_ATOM_WM_NAME, XCB_ATOM_STRING, 8, tlen, s->title);

@@ -3,8 +3,6 @@ namespace blooddock
 const DOCK_TITLE: str = "BloodDock"
 const SETTINGS_TITLE: str = "BloodDock Settings"
 const PREVIEW_TITLE: str = "BloodDock Preview"
-const PREVIEW_CARD_W: f32 = 320.0
-const PREVIEW_CARD_H: f32 = 252.0
 const PREVIEW_THUMB_W: u64 = 296u64
 const PREVIEW_THUMB_H: u64 = 166u64
 const PREVIEW_RADIUS: i32 = 16i32
@@ -13,6 +11,9 @@ const POLL_MS: i64 = 1000
 const WATCH_MS: i64 = 60
 const ANIM_MS: i64 = 16
 const PREVIEW_MS: i64 = 33
+const PREVIEW_FX_MS: i64 = 16
+const ATTENTION_MS: i64 = 120
+const PREVIEW_LEAVE_GRACE_MS: u64 = 260
 
 const TINTS: [u32; 8] = [
     0xE0565Bu32, 0xE08A3Cu32, 0xD6B23Cu32, 0x43A463u32,
@@ -22,7 +23,6 @@ const TINTS: [u32; 8] = [
 @derive(Copy, Eq)
 enum Win { Main, Settings, Preview }
 
-@derive(Copy)
 enum Msg {
     Click(u64)
     New(u64)
@@ -58,6 +58,12 @@ enum Msg {
     Release(u64)
     CancelPress
     PreviewTick
+    PreviewFx
+    PreviewFocus(u64)
+    PreviewHover
+    PinsField(ui.FieldChange)
+    ClearPinsQuery
+    AttentionTick
     Watch
     AnimTick
     SetAnimStyle(u64)
@@ -167,6 +173,9 @@ struct State {
     update_win_url: str
     update_status: str
     preview: PreviewState
+    preview_focus_target: u64
+    pins_field: ui.TextField
+    attention_tick: u64
 }
 
 fn changes_apps(action: Pending) -> bool {
@@ -344,6 +353,13 @@ fn poll_update_progress(mut s: State) -> bool needs { std.sys.Fs, std.sys.Env } 
     changed
 }
 
+fn any_attention(s: State) -> bool {
+    for i in 0..s.apps.len() {
+        if s.apps[i].urgent && !s.apps[i].active { return true }
+    }
+    false
+}
+
 fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     let menu_open = s.menu_app >= 0i64
     let pn = pinned_count(s.apps)
@@ -354,10 +370,10 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     }
     sh.window_with(.Main, DOCK_TITLE, ui.app.WindowSpec { kind: main_kind })
     if s.preview.visible || s.preview.candidate >= 0i64 || s.hover_on {
+        let pl = preview_layout(if s.preview.visible { s.preview.items.len() } else { 0u64 })
         let pk = ui.app.WindowKind.FloatingPanel {
-            size: ui.app.Size.new(PREVIEW_CARD_W, PREVIEW_CARD_H)
+            size: ui.app.Size.new(pl.card_w, pl.card_h)
             focus: ui.PanelFocus.NoKey
-            ignores_mouse: true
             visible: s.preview.visible
         }
         sh.window_with(.Preview, PREVIEW_TITLE, ui.app.WindowSpec { kind: pk })
@@ -373,33 +389,65 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     sh.every("poll", std.time.millis(POLL_MS), Msg.Tick)
     if s.auto_on { sh.every("autohide", std.time.millis(WATCH_MS), Msg.Watch) }
     if s.anim_active { sh.every("anim", std.time.millis(ANIM_MS), Msg.AnimTick) }
-    if s.hover_on || s.preview.visible || s.preview.candidate >= 0i64 {
+    if s.hover_on || s.preview.visible || s.preview.candidate >= 0i64 || s.preview.closing {
         sh.every("preview", std.time.millis(PREVIEW_MS), Msg.PreviewTick)
+    }
+    if s.preview.visible && (s.preview.closing || s.preview.alpha < 1.0) {
+        sh.every("preview_fx", std.time.millis(PREVIEW_FX_MS), Msg.PreviewFx)
+    }
+    if any_attention(s) {
+        sh.every("attention", std.time.millis(ATTENTION_MS), Msg.AttentionTick)
     }
     if s.watch_fd >= 0i32 { sh.fd(s.watch_fd, Msg.Watch) }
 }
 
 fn draw_icon_art(s: State, i: u64, sz: f32, mut v: ui.View<Msg>) {
     let holder = holder_px(s.fit).to_f32()
-    v.col("art", ui.Box { w: .Fixed { pt: holder }, h: .Fixed { pt: holder }, align: .Center, justify: .Center }) { mut v =>
-        if !s.apps[i].icon.is_none() {
-            v.image("glyph", ui.Size { w: sz, h: sz }, s.apps[i].icon)
-        } else {
-            let tile = v.style(ui.Style {
-                bg: .Some(ui.Color.from_rgb(TINTS[s.apps[i].tint.to_u64()], 1.0))
+    v.stack("art", ui.Box { w: .Fixed { pt: holder }, h: .Fixed { pt: holder } }) { mut v =>
+        v.col("art_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            if !s.apps[i].icon.is_none() {
+                v.image("glyph", ui.Size { w: sz, h: sz }, s.apps[i].icon)
+            } else {
+                let tile = v.style(ui.Style {
+                    bg: .Some(ui.Color.from_rgb(TINTS[s.apps[i].tint.to_u64()], 1.0))
+                    corners: .Circle
+                    border_w: 1.0
+                    border: .Some(ui.Color.srgb(255, 255, 255, 0.24))
+                })
+                let fsize = std.num.max<f32>(14.0, s.fit.icon_size.to_f32() * 0.46)
+                let ini = v.style(ui.Style {
+                    color: .Some(ui.Color.srgb(255, 255, 255, 0.97))
+                    font: ui.Font.sized(fsize, ui.FACE_BOLD)
+                })
+                v.stack("fallback", ui.Box { w: .Fixed { pt: sz }, h: .Fixed { pt: sz } }) { mut v =>
+                    v.rect("tile", ui.Box { w: .Fill, h: .Fill, style: tile })
+                    v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        v.text("initial", initial_of(s.apps[i].entry.name), ini)
+                    }
+                }
+            }
+        }
+        if s.apps[i].urgent && !s.apps[i].active {
+            let phase = (s.attention_tick + i) % 8u64
+            let k = (if phase < 4u64 { phase } else { 8u64 - phase }).to_f32() / 4.0
+            let halo = v.style(ui.Style {
+                bg: .Some(ui.Color.srgb(255, 170, 36, 0.18 + 0.42 * k))
                 corners: .Circle
-                border_w: 1.0
-                border: .Some(ui.Color.srgb(255, 255, 255, 0.24))
             })
-            let fsize = std.num.max<f32>(14.0, s.fit.icon_size.to_f32() * 0.46)
-            let ini = v.style(ui.Style {
-                color: .Some(ui.Color.srgb(255, 255, 255, 0.97))
-                font: ui.Font.sized(fsize, ui.FACE_BOLD)
+            let core = v.style(ui.Style {
+                bg: .Some(ui.Color.srgb(255, 208, 84, 0.98))
+                corners: .Circle
+                border_w: 1.2
+                border: .Some(ui.Color.srgb(36, 18, 2, 0.86))
             })
-            v.stack("fallback", ui.Box { w: .Fixed { pt: sz }, h: .Fixed { pt: sz } }) { mut v =>
-                v.rect("tile", ui.Box { w: .Fill, h: .Fill, style: tile })
-                v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.text("initial", initial_of(s.apps[i].entry.name), ini)
+            v.col("attention_layer", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .Start, pad: ui.Insets.xy(1.0, 1.0) }) { mut v =>
+                v.stack("attention_badge", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 } }) { mut v =>
+                    v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        v.rect("halo", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: halo })
+                    }
+                    v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        v.rect("core", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: core })
+                    }
                 }
             }
         }
@@ -413,12 +461,13 @@ struct DotStyles {
     running: ui.StyleId
     running_halo: ui.StyleId
     none: ui.StyleId
+    fx: ui.StyleId
 }
 
 fn draw_indicator(s: State, i: u64, dots: DotStyles, mut v: ui.View<Msg>) {
     let show = s.settings.show_indicators
     if show && s.apps[i].active {
-        v.stack("dot_glow", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } }) { mut v =>
+        v.stack("dot_glow", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.fx }) { mut v =>
             v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 v.rect("halo", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.active_halo })
             }
@@ -427,7 +476,7 @@ fn draw_indicator(s: State, i: u64, dots: DotStyles, mut v: ui.View<Msg>) {
             }
         }
     } else if show && (s.apps[i].windows.len() > 0u64 || s.apps[i].proc_running) {
-        v.stack("dot_run", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } }) { mut v =>
+        v.stack("dot_run", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.fx }) { mut v =>
             v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 v.rect("halo", ui.Box { w: .Fixed { pt: 6.5 }, h: .Fixed { pt: 6.5 }, style: dots.running_halo })
             }
@@ -436,7 +485,7 @@ fn draw_indicator(s: State, i: u64, dots: DotStyles, mut v: ui.View<Msg>) {
             }
         }
     } else {
-        v.stack("dot_off", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } }) { mut v =>
+        v.stack("dot_off", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.fx }) { mut v =>
             v.col("pad_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 v.rect("pad", ui.Box { w: .Fixed { pt: 3.5 }, h: .Fixed { pt: 3.5 }, style: dots.none })
             }
@@ -487,10 +536,20 @@ fn draw_icons(s: State, mut v: ui.View<Msg>) {
         running: v.style(ui.Style { bg: .Some(run_c), corners: .Circle })
         running_halo: v.style(ui.Style { bg: .Some(ui.Color.with_alpha(run_c, 0.13)), corners: .Circle })
         none: v.style(ui.Style { bg: .None, corners: .Circle })
+        fx: v.style(ui.Style {
+            fade_enter: true
+            fade_exit: true
+            enter_dy: 3.0
+            transition: .Curve(ui.motion.Spring { duration: 0.22, bounce: 0.34 })
+        })
     }
     let sep_st = v.style(ui.Style { bg: .Some(ui.Color.srgb(255, 255, 255, 0.16)), corners: .Capsule })
     let cell_st = v.style(ui.Style {
-        transition: ui.Transition.Curve(ui.motion.Spring { duration: 0.14, bounce: 0.0 })
+        transition: .Curve(ui.motion.Spring { duration: 0.32, bounce: 0.36 })
+        animate: true
+        fade_enter: true
+        fade_exit: true
+        enter_dy: 10.0
     })
     let sep_len = st.icon_size.to_f32() * 0.66
     let base = st.icon_size.to_f32()
@@ -510,7 +569,7 @@ fn draw_icons(s: State, mut v: ui.View<Msg>) {
                 let center = icon_center_px(st, i, pinned_n, total)
                 let target = if s.hover_on { dock_zoom_scale(center, s.hover_pos, base, st.zoom_pct) } else { 1.0 }
                 let extra = (target - 1.0) * base * 0.7
-                v.row_at("app", i, ui.Box { w: .Fill, h: .Fixed { pt: cell + extra }, style: cell_st, align: .Center, justify: .Center, gap: 2.0 }) { mut v =>
+                v.row("app:${s.apps[i].entry.stem}", ui.Box { w: .Fill, h: .Fixed { pt: cell + extra }, style: cell_st, align: .Center, justify: .Center, gap: 2.0 }) { mut v =>
                     v.spring_size()
                     let k = v.spring("mag", target, ui.motion.INSTANT)
                     if st.position == 3u8 {
@@ -537,7 +596,7 @@ fn draw_icons(s: State, mut v: ui.View<Msg>) {
                 let center = icon_center_px(st, i, pinned_n, total)
                 let target = if s.hover_on { dock_zoom_scale(center, s.hover_pos, base, st.zoom_pct) } else { 1.0 }
                 let extra = (target - 1.0) * base * 0.7
-                v.col_at("app", i, ui.Box { w: .Fixed { pt: cell + extra }, h: .Hug, style: cell_st, align: .Center, justify: .Center, gap: 0.0 }) { mut v =>
+                v.col("app:${s.apps[i].entry.stem}", ui.Box { w: .Fixed { pt: cell + extra }, h: .Hug, style: cell_st, align: .Center, justify: .Center, gap: 0.0 }) { mut v =>
                     v.spring_size()
                     let k = v.spring("mag", target, ui.motion.INSTANT)
                     draw_icon_art(s, i, base * k, mut v)
@@ -605,45 +664,73 @@ fn draw_dock(s: State, mut v: ui.View<Msg>) {
     let theme = s.settings.theme_id
     let style_id = s.settings.style_id
     let radius = s.settings.radius.to_f32()
+    let glass_bg = if theme == 0u8 {
+        ui.Color.srgb(76, 112, 184, 0.36)
+    } else if theme == 1u8 {
+        ui.Color.srgb(116, 126, 146, 0.32)
+    } else {
+        ui.Color.srgb(154, 30, 50, 0.40)
+    }
     let bar = if style_id == 1u8 {
         v.style(ui.Style {
             bg: .Some(bar_solid(theme))
             radius: radius
-            border_w: 1.0
-            border: .Some(ui.Color.srgb(255, 255, 255, 0.10))
+            border_w: 1.25
+            border: .Some(ui.Color.srgb(255, 255, 255, 0.24))
+            shadow_blur: 18.0
+            shadow_dy: 5.0
+            shadow_alpha: 0.32
         })
     } else if style_id == 2u8 {
         v.style(ui.Style {
-            bg: .Some(ui.Color.srgb(8, 10, 15, 1.0))
+            bg: .Some(ui.Color.srgb(10, 12, 18, 0.34))
             radius: radius
-            border_w: 2.0
-            border: .Some(ui.Color.with_alpha(accent_color(theme), 0.82))
+            border_w: 1.6
+            border: .Some(ui.Color.with_alpha(accent_color(theme), 0.92))
+            glass: ui.Glass.Surface
+            glass_rim: .Some(ui.GlassRim {
+                width: 1.6
+                glow_spread: 16.0
+                glow: 0.26
+                prism: 0.28
+                sheen: 0.45
+                corner: 0.6
+                wash: 0.025
+            })
         })
     } else if style_id == 3u8 {
         v.style(ui.Style {
-            gradient: .Some(ui.Gradient {
-                from: neon_from(theme)
-                to: neon_to(theme)
-                vertical: true
-                rim_alpha: 0.85
-            })
-            bg: .Some(neon_to(theme))
+            bg: .Some(ui.Color.with_alpha(neon_to(theme), 0.66))
             radius: radius
             border_w: 1.5
-            border: .Some(ui.Color.with_alpha(accent_color(theme), 0.78))
+            border: .Some(ui.Color.with_alpha(accent_color(theme), 0.95))
+            glass: ui.Glass.Pill
+            glass_rim: .Some(ui.GlassRim {
+                width: 1.5
+                glow_spread: 24.0
+                glow: 0.62
+                prism: 1.0
+                sheen: 0.95
+                corner: 0.85
+                wash: 0.10
+            })
         })
     } else {
         v.style(ui.Style {
-            gradient: .Some(ui.Gradient {
-                from: bar_from(theme)
-                to: bar_to(theme)
-                vertical: true
-                rim_alpha: 0.22
-            })
-            bg: .Some(bar_bg(theme))
+            bg: .Some(glass_bg)
             radius: radius
-            border_w: 1.0
-            border: .Some(ui.Color.srgb(255, 255, 255, 0.10))
+            border_w: 1.25
+            border: .Some(ui.Color.srgb(255, 255, 255, 0.42))
+            glass: ui.Glass.Pill
+            glass_rim: .Some(ui.GlassRim {
+                width: 1.25
+                glow_spread: 22.0
+                glow: 0.30
+                prism: 0.72
+                sheen: 0.95
+                corner: 0.75
+                wash: 0.07
+            })
         })
     }
     let pad = if s.settings.vertical() { ui.Insets.xy(0.0, 16.0) } else { ui.Insets.xy(16.0, 0.0) }
@@ -732,6 +819,7 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
     let tab2_st = if s.settings_tab == 2u8 { tab_on } else { tab_off }
     let tab3_st = if s.settings_tab == 3u8 { tab_on } else { tab_off }
     let npins = pinned_count(s.apps)
+    let pins_q = s.pins_field.text().trim().ascii_lower_str()
     let anim_txt = "${st.anim_ms} ms"
     let delay_txt = if st.hide_delay_ms == 0u64 { "Immediate" } else { "${st.hide_delay_ms} ms" }
     let trigger_txt = "${st.edge_trigger} px"
@@ -877,8 +965,19 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
                 v.col("pins", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 6.0 }) { mut v =>
                     v.text("pins_t", "Pinned applications", sec_st)
                     v.text("pins_h", "Remove apps you do not need; the last pinned app is always kept so the dock stays recoverable. Running apps you have not pinned still appear on the dock.", hint_st)
+                    v.row("pins_search_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        v.col("pins_search_field_c", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            ui.kit.field(mut v, "pins_search_field", "Search pinned and available apps", s.pins_field, .Dark, |move c| Msg.PinsField(move c))
+                        }
+                        if pins_q.len > 0u64 {
+                            v.button_styled("pins_clear", "Clear", small_st, Msg.ClearPinsQuery)
+                        }
+                    }
                     for i in 0..s.apps.len() {
-                        if s.apps[i].pinned {
+                        let match_pin = pins_q.len == 0u64
+                            || s.apps[i].entry.name.ascii_lower_str().contains(pins_q.clone())
+                            || s.apps[i].entry.stem.ascii_lower_str().contains(pins_q.clone())
+                        if s.apps[i].pinned && match_pin {
                             v.row_at("pin", i, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                                 v.text("name", s.apps[i].entry.name, label_st)
                                 v.text("stem", s.apps[i].entry.stem, hint_st)
@@ -903,11 +1002,16 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
                         v.text("add_none", "Every launchable application found on this system is already pinned.", hint_st)
                     } else {
                         for j in 0..s.available.len() {
-                            v.row_at("avail", j, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                                v.text("name", s.available[j].name, label_st)
-                                v.text("stem", s.available[j].stem, hint_st)
-                                v.space()
-                                v.button_styled("add", "Add", small_st, Msg.AddApp(j))
+                            let match_avail = pins_q.len == 0u64
+                                || s.available[j].name.ascii_lower_str().contains(pins_q.clone())
+                                || s.available[j].stem.ascii_lower_str().contains(pins_q.clone())
+                            if match_avail {
+                                v.row_at("avail", j, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                                    v.text("name", s.available[j].name, label_st)
+                                    v.text("stem", s.available[j].stem, hint_st)
+                                    v.space()
+                                    v.button_styled("add", "Add", small_st, Msg.AddApp(j))
+                                }
                             }
                         }
                     }
@@ -923,15 +1027,28 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
 }
 
 fn draw_preview(s: State, mut v: ui.View<Msg>) {
+    let n_items = s.preview.items.len()
+    let layout = preview_layout(n_items)
     let card_st = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(17, 20, 28, 1.0))
+        bg: .Some(ui.Color.srgb(17, 20, 28, 0.97))
         radius: 16.0
         border_w: 1.0
-        border: .Some(ui.Color.srgb(255, 255, 255, 0.12))
+        border: .Some(ui.Color.srgb(255, 255, 255, 0.14))
         pad: ui.Insets.all(12.0)
         clip_children: true
+        opacity: s.preview.alpha
+        shadow_blur: 22.0
+        shadow_dy: 8.0
+        shadow_alpha: 0.38
     })
-    let thumb_st = v.style(ui.Style {
+    let tile_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(255, 255, 255, 0.055))
+        radius: 10.0
+        clip_children: true
+        border_w: 1.0
+        border: .Some(ui.Color.srgb(255, 255, 255, 0.11))
+    })
+    let empty_st = v.style(ui.Style {
         bg: .Some(ui.Color.srgb(8, 10, 15, 1.0))
         radius: 10.0
         clip_children: true
@@ -942,42 +1059,92 @@ fn draw_preview(s: State, mut v: ui.View<Msg>) {
         font: ui.Font.sized(13.5, ui.FACE_SEMIBOLD)
         color: .Some(ui.Color.srgb(248, 250, 252, 1.0))
     })
-    let title_st = v.style(ui.Style {
-        font: ui.Font.sized(11.5, ui.FACE_REGULAR)
+    let count_st = v.style(ui.Style {
+        font: ui.Font.sized(11.0, ui.FACE_REGULAR)
         color: .Some(ui.Color.srgb(160, 170, 190, 1.0))
     })
+    let title_st = v.style(ui.Style {
+        font: ui.Font.sized(11.5, ui.FACE_REGULAR)
+        color: .Some(ui.Color.srgb(228, 234, 244, 1.0))
+    })
     let ph_st = v.style(ui.Style {
-        font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+        font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
         color: .Some(ui.Color.srgb(148, 158, 178, 1.0))
     })
     let bar_st = v.style(ui.Style {
         bg: .Some(ui.Color.srgb(214, 52, 72, 1.0))
         radius: 2.0
     })
-    let info_st = v.style(ui.Style { clip_children: true })
     let idx = if s.preview.app >= 0i64 { s.preview.app.to_u64() } else { 0u64 }
     let valid = s.preview.visible && s.preview.app >= 0i64 && s.preview.app.to_u64() < s.apps.len()
     let app_name = if valid { s.apps[idx].entry.name.clone() } else { "BloodDock" }
-    let title_txt = if valid && s.preview.title.len > 0u64 { s.preview.title.clone() } else { "Preview unavailable" }
-    let ph_txt = if valid && s.preview.placeholder.len > 0u64 { s.preview.placeholder.clone() } else { "No window preview" }
-    let has_frame = valid && s.preview.has_frame && !s.preview.img.is_none()
+    let running = valid && s.apps[idx].proc_running
+    let subtitle = if n_items == 0u64 {
+        if running { "Running in background" } else { "No open windows" }
+    } else if n_items == 1u64 {
+        "1 open window - click to focus"
+    } else {
+        "${n_items} open windows - click one to focus"
+    }
 
     v.col("preview_root", ui.Box { w: .Fill, h: .Fill, style: card_st, gap: 8.0 }) { mut v =>
-        v.stack("thumb_box", ui.Box { w: .Fill, h: .Fixed { pt: 166.0 }, style: thumb_st, align: .Center, justify: .Center }) { mut v =>
-            if has_frame {
-                v.image("thumb", ui.Size { w: 296.0, h: 166.0 }, s.preview.img)
-            } else {
-                v.col("thumb_ph", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
+        v.col("preview_header", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 4.0 }) { mut v =>
+            v.text_box("app_name", app_name, .Fill, .Fixed { pt: 18.0 }, name_st)
+            v.text_box("win_count", subtitle, .Fill, .Fixed { pt: 14.0 }, count_st)
+        }
+        if n_items == 0u64 {
+            v.stack("preview_empty", ui.Box { w: .Fill, h: .Fixed { pt: layout.empty_h }, style: empty_st, align: .Center, justify: .Center }) { mut v =>
+                v.col("empty_c", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center }) { mut v =>
                     v.rect("bar", ui.Box { w: .Fixed { pt: 26.0 }, h: .Fixed { pt: 3.0 }, style: bar_st })
-                    v.text("ph", ph_txt, ph_st)
+                    v.text("empty_txt", "No window preview", ph_st)
+                }
+            }
+        } else {
+            let grid_h = layout.rows.to_f32() * layout.tile_h + (layout.rows - 1u64).to_f32() * layout.gap
+            v.col("preview_grid", ui.Box { w: .Fill, h: .Fixed { pt: grid_h }, gap: layout.gap }) { mut v =>
+                for row in 0..layout.rows {
+                    v.row_at("preview_row", row, ui.Box { w: .Fill, h: .Fixed { pt: layout.tile_h }, gap: layout.gap, align: .Start, justify: .Start }) { mut v =>
+                        for col in 0..layout.cols {
+                            let wi = row * layout.cols + col
+                            if wi < n_items {
+                                let title_txt = if s.preview.items[wi].title.len > 0u64 { s.preview.items[wi].title.clone() } else { "Untitled window" }
+                                let ph_txt = if s.preview.items[wi].placeholder.len > 0u64 { s.preview.items[wi].placeholder.clone() } else { "No window preview" }
+                                let has_frame = s.preview.items[wi].has_frame && !s.preview.items[wi].img.is_none()
+                                let img_id = s.preview.items[wi].img
+                                v.col_at("preview_win", wi, ui.Box { w: .Fixed { pt: layout.tile_w }, h: .Fixed { pt: layout.tile_h }, style: tile_st, gap: 4.0 }) { mut v =>
+                                    v.stack("win_thumb", ui.Box { w: .Fill, h: .Fixed { pt: layout.thumb_h }, align: .Center, justify: .Center }) { mut v =>
+                                        if has_frame {
+                                            v.image("thumb_img", ui.Size { w: layout.tile_w, h: layout.thumb_h }, img_id)
+                                        } else {
+                                            v.col("thumb_ph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                                                v.text("ph", ph_txt, ph_st)
+                                            }
+                                        }
+                                    }
+                                    v.col("title_c", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, pad: ui.Insets.xy(5.0, 2.0), justify: .Center }) { mut v =>
+                                        v.text_box("win_title", title_txt, .Fill, .Fixed { pt: 28.0 }, title_st)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-        v.col("info", ui.Box { w: .Fill, h: .Fixed { pt: 54.0 }, gap: 2.0, style: info_st }) { mut v =>
-            v.text_box("app_name", app_name, .Fill, .Fixed { pt: 20.0 }, name_st)
-            v.text_box("win_title", title_txt, .Fill, .Fixed { pt: 32.0 }, title_st)
-        }
     }
+    v.on_input(|move e| -> ui.Reply<Msg> {
+        match e.kind {
+            ui.InputKind.Move => .Send(Msg.PreviewHover)
+            ui.InputKind.Down { button, .. } => if button is ui.Button.Left { .Send(Msg.PreviewHover) } else { .Take }
+            ui.InputKind.Up { button, .. } => if button is ui.Button.Left {
+                let hit = preview_tile_index(layout, n_items, e.x, e.y)
+                if hit >= 0i64 { .Send(Msg.PreviewFocus(hit.to_u64())) } else { .Take }
+            } else {
+                .Take
+            }
+            _ => .Pass,
+        }
+    })
 }
 
 fn draw(w: Win, s: State, mut v: ui.View<Msg>) {
@@ -1116,9 +1283,11 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         Msg.HoverOut(i) => {
             if s.press_idx < 0i64 && s.hover_idx == i.to_i64() {
                 s.hover_on = false
-                s.hover_idx = -1i64
-                s.preview.candidate = -1i64
-                s.preview.since_ns = 0u64
+                if !s.preview.visible {
+                    s.hover_idx = -1i64
+                    s.preview.candidate = -1i64
+                    s.preview.since_ns = 0u64
+                }
             }
         }
         Msg.Press(i, pos) => {
@@ -1154,6 +1323,17 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         Msg.ReorderPin(from, to) => { s.pending = Pending.Reorder(from, to) }
         Msg.PreviewTick => { s.preview.due = true }
+        Msg.PreviewFx => { s.preview.fx_due = true }
+        Msg.PreviewFocus(idx) => {
+            if s.preview.visible && idx < s.preview.items.len() {
+                let target = s.preview.items[idx].win
+                if target != 0u64 { s.preview_focus_target = target }
+            }
+        }
+        Msg.PreviewHover => { s.preview.leave_ns = 0u64 }
+        Msg.PinsField(change) => { let _ = s.pins_field.apply_change(change) }
+        Msg.ClearPinsQuery => { s.pins_field.set("") }
+        Msg.AttentionTick => { s.attention_tick += 1u64 }
         Msg.Watch => { s.watch_due = true }
         Msg.AnimTick => { s.anim_due = true }
     }
@@ -1281,59 +1461,127 @@ fn upload_pending_icons(mut r: ui.app.Runner<Win, Msg>, mut s: State, win: Win) 
     }
 }
 
-fn hide_preview(mut s: State) {
+fn release_preview_images(mut r: ui.app.Runner<Win, Msg>, ids: Vec<ui.ImageId>) needs { ui.WindowHost } {
+    if ids.len() == 0u64 || !r.is_open(.Preview) { return }
+    let _ = r.with_window(.Preview, |mut sh| {
+        for i in 0..ids.len() {
+            let id = ids[i]
+            if !id.is_none() { sh.release_image(id) }
+        }
+    })
+}
+
+fn hide_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.WindowHost } {
+    let ids: Vec<ui.ImageId> = []
+    for i in 0..s.preview.items.len() {
+        let id = s.preview.items[i].img
+        if !id.is_none() { ids.push(id) }
+    }
+    release_preview_images(mut r, ids)
     s.preview.hide()
 }
 
 fn refresh_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.WindowHost, X11Dock } {
     if s.preview.app < 0i64 || s.preview.app.to_u64() >= s.apps.len() {
-        hide_preview(mut s)
+        hide_preview(mut r, mut s)
         return
     }
     let idx = s.preview.app.to_u64()
-    let target = preview_window_choice(s.apps[idx].windows.clone(), s.apps[idx].active_win)
-    let win_title = ""
-    let captured = false
-    if target != 0u64 {
+    let windows = s.apps[idx].windows.clone()
+    let next: Vec<PreviewItem> = []
+    for i in 0..windows.len() {
+        let wid = windows[i]
+        let found: i64 = -1i64
+        for j in 0..s.preview.items.len() {
+            if s.preview.items[j].win == wid {
+                found = j.to_i64()
+                break
+            }
+        }
+        if found >= 0i64 {
+            let j = found.to_u64()
+            next.push(PreviewItem {
+                win: wid
+                title: s.preview.items[j].title.clone()
+                placeholder: s.preview.items[j].placeholder.clone()
+                has_frame: s.preview.items[j].has_frame
+                img: s.preview.items[j].img
+            })
+        } else {
+            next.push(PreviewItem.new(wid))
+        }
+    }
+    let stale: Vec<ui.ImageId> = []
+    for j in 0..s.preview.items.len() {
+        let wid = s.preview.items[j].win
+        let keep = for i in 0..windows.len() {
+            if windows[i] == wid { break true }
+        } else {
+            false
+        }
+        if !keep {
+            let id = s.preview.items[j].img
+            if !id.is_none() { stale.push(id) }
+        }
+    }
+    s.preview.items = next
+    release_preview_images(mut r, stale)
+    let n = s.preview.items.len()
+    if n == 0u64 { return }
+
+    for i in 0..n {
+        let wid = s.preview.items[i].win
         let tbuf: [u8; 512] = [0u8; 512]
-        let tn = X11Dock.bd_preview_title(target, mut tbuf)
+        let tn = X11Dock.bd_preview_title(wid, mut tbuf)
         if tn > 0 {
             let parsed = std.text.from_utf8_slice(tbuf[0..tn.to_u64()]) catch { std.Malformed { .. } => "Untitled window" }
-            win_title = parsed.trim().clone()
+            s.preview.items[i].title = parsed.trim().clone()
+        } else if s.preview.items[i].title.len == 0u64 {
+            s.preview.items[i].title = "Untitled window"
         }
+    }
+
+    // Refresh at most two tiles per tick so many-window apps keep a smooth frame rate;
+    // the cursor rotates to give every tile live updates.
+    let per_tick: u64 = 2u64
+    let cap_n = if n < per_tick { n } else { per_tick }
+    for k in 0..cap_n {
+        let i = (s.preview.capture_cursor + k) % n
+        let wid = s.preview.items[i].win
         let thumb: [u8; 196544] = [0u8; 196544]
-        let cap_ok = X11Dock.bd_preview_capture(target, mut thumb, PREVIEW_THUMB_W, PREVIEW_THUMB_H) == 1i32
+        let cap_ok = X11Dock.bd_preview_capture(wid, mut thumb, PREVIEW_THUMB_W, PREVIEW_THUMB_H) == 1i32
         if cap_ok && r.is_open(.Preview) {
-            let old_id = s.preview.img
+            let old_id = s.preview.items[i].img
             let new_id = ui.ImageId.none()
             let bytes: [u8] = thumb[0..196544u64]
             let ok = r.with_window(.Preview, |mut sh| {
                 new_id = sh.replace_image(old_id, bytes, PREVIEW_THUMB_W, PREVIEW_THUMB_H)
             })
             if ok && !new_id.is_none() {
-                s.preview.img = new_id
-                captured = true
-            } else if ok {
-                s.preview.img = ui.ImageId.none()
+                s.preview.items[i].img = new_id
+                s.preview.items[i].has_frame = true
+                s.preview.items[i].placeholder = ""
+            } else {
+                s.preview.items[i].img = ui.ImageId.none()
+                s.preview.items[i].has_frame = false
+                s.preview.items[i].placeholder = "Preview unavailable"
             }
+        } else {
+            let old_id = s.preview.items[i].img
+            if !old_id.is_none() {
+                let gone: Vec<ui.ImageId> = []
+                gone.push(old_id)
+                release_preview_images(mut r, gone)
+            }
+            s.preview.items[i].img = ui.ImageId.none()
+            s.preview.items[i].has_frame = false
+            s.preview.items[i].placeholder = "Minimized or hidden"
         }
     }
-    s.preview.target = target
-    s.preview.has_frame = captured
-    if captured {
-        s.preview.title = if win_title.len > 0u64 { win_title.clone() } else { "Untitled window" }
-        s.preview.placeholder = ""
-    } else if target != 0u64 {
-        s.preview.title = if win_title.len > 0u64 { win_title.clone() } else { "Untitled window" }
-        s.preview.placeholder = "Window minimized or hidden"
-    } else {
-        let running = s.apps[idx].proc_running
-        s.preview.title = if running { "Running in background" } else { "No open window" }
-        s.preview.placeholder = "No open window"
-    }
+    s.preview.capture_cursor = (s.preview.capture_cursor + cap_n) % n
 }
 
-fn preview_card_at(s: State) -> PreviewPos {
+fn preview_card_at(s: State, card_w: f32, card_h: f32) -> PreviewPos {
     let idx = if s.preview.app >= 0i64 { s.preview.app.to_u64() } else { 0u64 }
     let pn = pinned_count(s.apps)
     let st = s.fit
@@ -1341,28 +1589,103 @@ fn preview_card_at(s: State) -> PreviewPos {
     let vertical = st.vertical()
     let ax = if vertical { s.show_x + s.show_w * 0.5 } else { s.show_x + along }
     let ay = if vertical { s.show_y + along } else { s.show_y + s.show_h * 0.5 }
-    preview_card_pos(s.show_x, s.show_y, s.show_w, s.show_h, s.vis_x, s.vis_y, s.vis_w, s.vis_h, st.position, ax, ay, PREVIEW_CARD_W, PREVIEW_CARD_H)
+    preview_card_pos(s.show_x, s.show_y, s.show_w, s.show_h, s.vis_x, s.vis_y, s.vis_w, s.vis_h, st.position, ax, ay, card_w, card_h)
 }
 
 fn place_preview_now(mut s: State) needs { X11Dock } {
     if !s.preview.visible { return }
-    let pos = preview_card_at(s)
-    if s.preview.placed && pos.x == s.preview.pos_x && pos.y == s.preview.pos_y { return }
-    if X11Dock.bd_place_preview(pos.x.to_i32(), pos.y.to_i32(), PREVIEW_CARD_W.to_i32(), PREVIEW_CARD_H.to_i32(), PREVIEW_RADIUS) == 1i32 {
+    let layout = preview_layout(s.preview.items.len())
+    let pos = preview_card_at(s, layout.card_w, layout.card_h)
+    if s.preview.placed && pos.x == s.preview.pos_x && pos.y == s.preview.pos_y && layout.card_w == s.preview.pos_w && layout.card_h == s.preview.pos_h { return }
+    if X11Dock.bd_place_preview(pos.x.to_i32(), pos.y.to_i32(), layout.card_w.to_i32(), layout.card_h.to_i32(), PREVIEW_RADIUS) == 1i32 {
         s.preview.pos_x = pos.x
         s.preview.pos_y = pos.y
+        s.preview.pos_w = layout.card_w
+        s.preview.pos_h = layout.card_h
         s.preview.placed = true
     } else {
         s.preview.placed = false
     }
 }
 
-fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.WindowHost, X11Dock } {
+fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State, win_id: u64) needs { ui.WindowHost, X11Dock } {
     if !s.placed { return }
     s.preview.due = false
-    if !r.is_open(.Preview) { s.preview.img = ui.ImageId.none() }
-    if !s.hover_on && !s.preview.visible && s.preview.candidate < 0i64 { return }
+    let fx_tick = s.preview.fx_due
+    s.preview.fx_due = false
+    if !r.is_open(.Preview) {
+        if s.preview.visible { hide_preview(mut r, mut s) }
+        return
+    }
     let now = ui.WindowHost.now_ns()
+    if s.preview.visible {
+        let finished = s.preview.step(now)
+        if finished {
+            hide_preview(mut r, mut s)
+            r.invalidate(.Preview)
+            return
+        }
+        if fx_tick || s.preview.closing || s.preview.alpha < 1.0 {
+            r.invalidate(.Preview)
+        }
+        if s.preview.closing { return }
+        if s.settings_open || s.menu_app >= 0i64 || s.dock_hidden {
+            s.preview.begin_close(now)
+            r.invalidate(.Preview)
+            return
+        }
+        let app_ok = s.preview.app >= 0i64 && s.preview.app.to_u64() < s.apps.len()
+        if !app_ok {
+            s.preview.begin_close(now)
+            r.invalidate(.Preview)
+            return
+        }
+        let layout = preview_layout(s.preview.items.len())
+        let pos = preview_card_at(s, layout.card_w, layout.card_h)
+        let over_card = X11Dock.bd_pointer_over_rect(win_id, pos.x.to_i32(), pos.y.to_i32(), layout.card_w.to_i32(), layout.card_h.to_i32()) == 1i32
+        let down = X11Dock.bd_pointer_down() == 1i32
+        let pressed = down && !s.preview.pointer_down
+        s.preview.pointer_down = down
+        if pressed && !over_card {
+            s.hover_on = false
+            s.hover_idx = -1i64
+            s.preview.candidate = -1i64
+            s.preview.since_ns = 0u64
+            s.preview.begin_close(now)
+            r.invalidate(.Preview)
+            return
+        }
+        if over_card {
+            s.preview.leave_ns = 0u64
+        } else {
+            if s.hover_on && s.hover_idx >= 0i64 && s.hover_idx != s.preview.app && s.hover_idx.to_u64() < s.apps.len() {
+                let hi = s.hover_idx.to_u64()
+                if preview_eligible(s.apps[hi].proc_running, s.apps[hi].windows.len()) {
+                    s.preview.begin_close(now)
+                    r.invalidate(.Preview)
+                    return
+                }
+            }
+            let hover_same = s.hover_on && s.hover_idx == s.preview.app
+            if hover_same {
+                s.preview.leave_ns = 0u64
+            } else if s.preview.leave_ns == 0u64 {
+                s.preview.leave_ns = now + PREVIEW_LEAVE_GRACE_MS * 1_000_000u64
+            } else if now >= s.preview.leave_ns {
+                s.preview.begin_close(now)
+                r.invalidate(.Preview)
+                return
+            }
+        }
+        if s.preview.next_ns == 0u64 || now >= s.preview.next_ns {
+            s.preview.next_ns = now + preview_refresh_ms() * 1_000_000u64
+            refresh_preview(mut r, mut s)
+            r.invalidate(.Preview)
+        }
+        place_preview_now(mut s)
+        return
+    }
+    if !s.hover_on && s.preview.candidate < 0i64 { return }
     let suppressed = s.settings_open || s.menu_app >= 0i64 || s.dock_hidden || s.press_idx >= 0i64
     if s.settings_open || s.menu_app >= 0i64 {
         s.hover_on = false
@@ -1382,42 +1705,15 @@ fn update_preview(mut r: ui.app.Runner<Win, Msg>, mut s: State) needs { ui.Windo
     if want_idx != s.preview.candidate {
         s.preview.candidate = want_idx
         s.preview.since_ns = if want_idx >= 0i64 { now } else { 0u64 }
-        if s.preview.visible {
-            hide_preview(mut s)
-            r.invalidate(.Preview)
-        }
     }
-    if want_idx < 0i64 {
-        if s.preview.visible {
-            hide_preview(mut s)
-            r.invalidate(.Preview)
-        }
-        s.preview.img = ui.ImageId.none()
-        return
-    }
-    if !s.preview.visible {
-        if preview_dwell_ready(now, s.preview.since_ns) && r.is_open(.Preview) {
-            s.preview.visible = true
-            s.preview.app = want_idx
-            s.preview.next_ns = now + preview_refresh_ms() * 1_000_000u64
-            s.preview.placed = false
-            refresh_preview(mut r, mut s)
-            place_preview_now(mut s)
-            r.invalidate(.Preview)
-        }
-        return
-    }
-    if s.preview.app != want_idx {
-        hide_preview(mut s)
-        r.invalidate(.Preview)
-        return
-    }
-    if now >= s.preview.next_ns {
-        s.preview.next_ns = now + preview_refresh_ms() * 1_000_000u64
+    if want_idx < 0i64 { return }
+    if preview_dwell_ready(now, s.preview.since_ns) {
+        s.preview.show(want_idx, now)
         refresh_preview(mut r, mut s)
+        place_preview_now(mut s)
+        s.preview.next_ns = now + preview_refresh_ms() * 1_000_000u64
         r.invalidate(.Preview)
     }
-    place_preview_now(mut s)
 }
 
 fn place_dock(mut r: ui.app.Runner<Win, Msg>, mut s: State, win_id: u64) needs { ui.WindowHost, X11Dock } {
@@ -1654,6 +1950,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             update_win_url: ""
             update_status: "Not checked yet"
             preview: PreviewState.new()
+            preview_focus_target: 0u64
+            pins_field: ui.TextField.new()
+            attention_tick: 0u64
         }
         provide { ui.WindowHost } {
             let r = ui.app.Runner.open<Win, Msg>()
@@ -1914,7 +2213,20 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                         r.invalidate(.Main)
                         raise_window(win_id)
                     }
-                    update_preview(mut r, mut s)
+                    if s.preview_focus_target != 0u64 {
+                        let target = s.preview_focus_target
+                        s.preview_focus_target = 0u64
+                        if s.preview.visible {
+                            focus_window(target)
+                            s.hover_on = false
+                            s.hover_idx = -1i64
+                            s.preview.candidate = -1i64
+                            s.preview.since_ns = 0u64
+                            s.preview.begin_close(ui.WindowHost.now_ns())
+                            r.invalidate(.Preview)
+                        }
+                    }
+                    update_preview(mut r, mut s, win_id)
                 }
             }
         }

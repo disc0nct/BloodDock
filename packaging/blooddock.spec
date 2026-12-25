@@ -1,5 +1,5 @@
 Name:           blooddock
-Version:        1.3.3
+Version:        1.3.4
 Release:        1
 Summary:        Sleek application dock built in Blood
 License:        MIT
@@ -71,6 +71,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
+* Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.3.4-1
+- Show all windows of an app in an interactive hover-preview grid with click-to-focus and click-away dismissal, attention badges, pinned-app search, app open/close animations, real glass/styled docks, and off-screen startup placement without a top-left flash.
+
 * Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.3.3-1
 - Resolve running-app icons from actual windows/processes and UWP packages, and render smooth DirectComposition rounded dock borders.
 

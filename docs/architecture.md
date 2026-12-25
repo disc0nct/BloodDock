@@ -7,8 +7,8 @@ BloodDock is a single Blood application compiled to a native Linux executable wi
 | Path | Responsibility |
 |---|---|
 | `main.blood` | Window definitions, messages, state, dock/menu/Preferences/hover-preview UI, drag-reorder wiring, placement, auto-fit, auto-hide, animation ticks, updater UI, app actions |
-| `dock_model.blood` | Pure desktop-entry parsing, application IDs, default pins, class matching, zoom curves, shell quoting, version/updater JSON and checksum parsing, update asset selection, hover-preview dwell/window-choice/card-position helpers, drag-reorder target clamping |
-| `dock_preview.blood` | `PreviewState` presentation state and reset helper for the floating hover-preview card |
+| `dock_model.blood` | Pure desktop-entry parsing, application IDs, default pins, class matching, zoom curves, shell quoting, version/updater JSON and checksum parsing, update asset selection, hover-preview dwell/grid-layout/tile-hit/card-position helpers, drag-reorder target clamping |
+| `dock_preview.blood` | `PreviewState` and `PreviewItem` presentation state, fade ramps, and reset helpers for the all-windows hover-preview card |
 | `dock_settings.blood` | `Settings` struct, clamping, parse/format, theme colors, dock geometry and split sizing, animation curves, hide-delay tick conversion |
 | `dock_runtime.blood` | Config file I/O, Linux desktop/icon discovery (including optional SVG fallback), Windows Start Menu/UWP discovery, EWMH/Win32 bridge FFI, running-window sync, launcher actions, autostart and update helpers |
 | `dock_model_tests.blood` | Pure unit tests for the model, settings, curves, geometry, preview state, drag targets, and helper text |
@@ -40,7 +40,7 @@ The workspace file includes the repository root and vendored UI packages. The ve
 
 - `Main` — override-redirect dock window, `FloatingPanel` with `NoKey` focus
 - `Settings` — standard Preferences window, created on demand
-- `Preview` — optional borderless hover-preview card, `FloatingPanel` with `NoKey` focus and `ignores_mouse`; declared only while hovering or visible, hidden until the 350 ms dwell elapses
+- `Preview` — optional interactive borderless hover-preview card, `FloatingPanel` with `NoKey` focus; declared only while hovering or visible, hidden until the 350 ms dwell elapses, and resized reactively to the window-tile grid
 
 The main function opens the runner and loops on `r.next(mut s, shell, draw, on)`.
 
@@ -49,6 +49,8 @@ The main function opens the runner and loops on `r.next(mut s, shell, draw, on)`
   - `autohide` every 60 ms while auto-hide is active → `Msg.Watch`
   - `anim` every 16 ms only while `anim_active` → `Msg.AnimTick`
   - `preview` every 33 ms only while hovering or previewing → `Msg.PreviewTick`
+  - `preview_fx` every 16 ms while the preview is fading in or out → `Msg.PreviewFx`
+  - `attention` every 120 ms while any app is urgent → `Msg.AttentionTick`
   - X11 pointer fd from `bd_watch_pointer` → `Msg.Watch`
 - `draw(win, s, v)` renders the dock, action strip, Preferences, or hover preview.
 - `on(mut s, msg, cmds)` updates state immediately in response to UI/events.
@@ -102,22 +104,36 @@ Pure helpers in `dock_model.blood`:
 
 - `preview_delay_ms()` (350 ms) and `preview_dwell_ready(now_ns, since_ns)`
 - `preview_eligible(proc_running, window_count)` - only running processes or apps with open windows are preview candidates; closed pinned apps are excluded
-- `preview_window_choice(windows, active)` — prefers the app's active EWMH window, else its first window, else `0`
-- `preview_card_pos(...)` — positions the fixed 320×252 card 10 px above/below horizontal docks or beside vertical docks, centered on the hovered icon along the dock axis and clamped inside the visible screen with an 8 px margin
+- `preview_layout(count)` — computes the all-windows grid: one large tile for a single window, then up to six columns and responsive tile/thumbnail sizes so every open window is visible at once without paging or arrows; returns `card_w`, `card_h`, columns/rows, tile geometry, padding, and grid origin
+- `preview_tile_x/y(layout, col/row)` and `preview_tile_index(layout, count, x, y)` — tile placement and card-local click hit-testing (returns `-1` outside every tile, including gaps and header)
+- `preview_card_pos(...)` — positions the variable-size card 10 px above/below horizontal docks or beside vertical docks, centered on the hovered icon along the dock axis and clamped inside the visible screen with an 8 px margin
+- `preview_enter_alpha` / `preview_exit_alpha` (in `dock_preview.blood`) — smooth 140 ms fade-in and 180 ms fade-out ramps
 
-The preview presentation fields (visible flag, app/target window, title/placeholder, frame flag, image id, placement origin, dwell due/next timestamps) live in the `PreviewState` struct in `dock_preview.blood`; `PreviewState.new()` initializes them and `PreviewState.hide()` clears all presentation fields. Moving to another icon hides the current card and restarts the dwell; leaving the dock, opening the action strip or Preferences, or hiding the dock clears the hover/preview state immediately (including resetting stale hover so a preview cannot reappear after Preferences closes). `dock_runtime.blood` keeps each app's `active_win` updated from the snapshot so the preview chooses the right window; a multi-window picker is not implemented yet, so apps with several windows show the active window or the first open window.
+`PreviewState` in `dock_preview.blood` owns the presentation state (visible/closing flags, alpha/fade timestamps, app/candidate dwell fields, per-tile `PreviewItem` list with window id/title/placeholder/frame/image id, rotating capture cursor, placement origin and size, pointer-down edge state, leave grace timestamp). `PreviewState.new()` initializes it; `show()` resets per-card fields; `begin_close()` starts the fade; `step(now_ns)` advances opacity and returns true when the fade completes; `hide()` clears all presentation fields and tiles.
 
-`Preview` is declared conditionally as a `FloatingPanel` with `NoKey` focus and `ignores_mouse`, hidden until ready. The post-turn loop calls `refresh_preview` on first show and every 33 ms (~30 fps) thereafter, updates the uploaded 296×166 thumbnail image through `replace_image` on the same image slot, and calls native `bd_place_preview` to move, shape, raise, and make the card click-through without stealing focus. Minimized/hidden windows show placeholder text instead of a stale frame; closed pinned apps are excluded by `preview_eligible`, while a running app without an open window shows a background/no-window placeholder.
+`update_preview` polls pointer presence inside the card rectangle (`bd_pointer_over_rect`) and mouse-button edges (`bd_pointer_down`): hovering the card keeps it open as a hover bridge, and moving away starts a 260 ms leave grace before the 180 ms fade. A new press outside the card dismisses it immediately (clearing hover/candidate state); a press inside lets the card handle tile clicks. `Msg.PreviewFocus(tile_idx)` resolves the tile's window id and the main loop focuses that window and fades the card away. Moving to another icon closes the current card and restarts the dwell; opening the action strip or Preferences, or hiding the dock, begins dismissal. `PreviewState.pointer_down` is reset on show/hide so stale clicks do not dismiss the next card.
+
+`Preview` is declared conditionally as a `FloatingPanel` with `NoKey` focus (not `ignores_mouse`), hidden until ready; its size comes from `preview_layout(items.len())` and updates reactively when windows open or close. On first show and every 33 ms tick, `refresh_preview` syncs tiles with the app's window list (releasing removed image ids), updates titles, captures at most two rotating tiles per tick via `bd_preview_capture`, and uploads each 296×166 rgba image with `replace_image` into that tile's own Preview-window image slot. `bd_place_preview` moves/shapes/raises the card, sized to the current layout. Minimized/hidden windows show a placeholder instead of a stale frame and release their stale image; closed pinned apps are excluded by `preview_eligible`, while a running app without an open window shows a single background/no-window placeholder card.
 
 On Windows the vendored D3D12 host reuses the uploaded texture when dimensions match and keeps a persistent upload staging buffer (`image_stage`) instead of allocating a new staging buffer and texture every preview frame. On Linux the vendored WGPU host mirrors that behavior: `ui_gpu_upload_image` writes into the existing slot texture through the ordered queue when dimensions match, reusing the texture, view, and bind group instead of creating a new texture per preview frame.
 
 Native capture functions:
 
-- `bd_place_preview(x, y, w, h, r)` — finds the preview window by title, applies the rounded shape and empty XShape input region, moves and raises it
+- `bd_place_preview(x, y, w, h, r)` — finds the preview window by title, applies the rounded shape, moves and raises it without activating or making it click-through (the preview stays interactive so window tiles can be clicked)
+- `bd_pointer_over_rect(win, x, y, w, h)` — true while the pointer is inside a logical root-coordinate card rectangle, used for the hover bridge
+- `bd_pointer_down()` — true while a primary/secondary/middle mouse button is held, used to dismiss the preview on clicks outside the card
 - `bd_preview_title(win, out, cap)` — reads `_NET_WM_NAME` (UTF-8) with `WM_NAME` fallback, trims controls, and returns UTF-8 bytes
 - `bd_preview_capture(win, out, cap, w, h)` — captures the X11 window drawable with `XGetImage`, aspect-fits it into the output with a dark letterbox, returns `0` for unmapped/iconic/hidden windows, and on non-composited displays reuses the previous frame where the preview card itself obscures the window
 
-On Windows the same FFI functions use topmost `SetWindowPos`/rounded region placement, `GetWindowTextW` for titles, and a best-effort `PrintWindow` capture with cached GDI target/source bitmaps and device contexts plus a screen-DC `StretchBlt` fallback. Preview and Preferences placement use the dock monitor's DPI scale, and overlap checks normalize window rectangles against that scale on mixed-DPI desktops.
+On Windows the same FFI functions use topmost `SetWindowPos`/rounded-shape placement, `GetWindowTextW` for titles, `GetCursorPos` + DPI normalization for `bd_pointer_over_rect`, and `GetAsyncKeyState` for `bd_pointer_down`, plus a best-effort `PrintWindow` capture with cached GDI target/source bitmaps and device contexts and a screen-DC `StretchBlt` fallback. Preview and Preferences placement use the dock monitor's DPI scale, and overlap checks normalize window rectangles against that scale on mixed-DPI desktops.
+
+### Attention indicators
+
+Linux `bd_query` appends an urgency flag per window (`_NET_WM_STATE_DEMANDS_ATTENTION` or `XUrgencyHint`), parsed into `WmWindow.urgent`; Windows `native/dock_win.c` registers a hidden shell-hook window (`RegisterShellHookWindow`), records window handles from `HSHELL_FLASH`, and clears them on `HSHELL_WINDOWACTIVATED` variants or `HSHELL_WINDOWDESTROYED`. `refresh_running` aggregates any urgent window into `DockApp.urgent`. While any inactive app is urgent, `shell` arms the 120 ms attention timer (`Msg.AttentionTick`), `draw_icon_art` draws a pulsing amber badge on that app tile (independent of running-indicator visibility), and focusing the app makes it active, which clears the badge.
+
+### App tile motion
+
+Dock icon rows/columns use keyed app stems and a `Style` with `animate`, `fade_enter`, `fade_exit`, `enter_dy`, and a spring transition; newly opened apps fade/slide into place and removed apps leave an exit ghost while the dock recenters. Running/attention indicator stacks use fade/enter transitions so indicator state changes cross-fade instead of snapping.
 
 ### Auto-hide logic
 
@@ -161,8 +177,9 @@ Key functions:
 - `bd_move_raise` — positions and raises the dock window
 - `bd_shape` — clips the window to a rounded rectangle with XShape
 - `bd_place_settings` — moves the Preferences window with `_NET_MOVERESIZE_WINDOW`
-- `bd_place_preview`, `bd_preview_title`, `bd_preview_capture` — borderless hover-preview placement/click-through, UTF-8 window title lookup, and live window-drawable thumbnail capture
-- `bd_query` — snapshots `_NET_ACTIVE_WINDOW` and `_NET_CLIENT_LIST` (with ICCCM fallback), ignoring docks/desktops/toolbars/popups/skip-taskbar windows and outputting `A <active>` plus `W <window> <class>` lines
+- `bd_place_preview`, `bd_preview_title`, `bd_preview_capture` — interactive borderless hover-preview placement, UTF-8 window title lookup, and live window-drawable thumbnail capture
+- `bd_pointer_over_rect`, `bd_pointer_down` — root-coordinate pointer rectangle and mouse-button polling for preview hover-bridge/click-away behavior
+- `bd_query` — snapshots `_NET_ACTIVE_WINDOW` and `_NET_CLIENT_LIST` (with ICCCM fallback), ignoring docks/desktops/toolbars/popups/skip-taskbar windows and outputting `A <active>` plus `W <window> <class> <urgent>` lines; urgency comes from `_NET_WM_STATE_DEMANDS_ATTENTION` or ICCCM `XUrgencyHint`
 - `bd_set_workspace_only` — toggles desktop filtering; when enabled, `bd_query` compares each window's `_NET_WM_DESKTOP` against `_NET_CURRENT_DESKTOP`, keeping sticky (`0xFFFFFFFF`) and unknown-desktop windows
 - `bd_window_overlaps` — checks whether any visible normal window overlaps a given root rectangle, accounting for `_NET_FRAME_EXTENTS`; workspace filtering applies only when `bd_set_workspace_only` is enabled, matching Windows; used by intelligent auto-hide
 - `bd_watch_pointer`, `bd_pointer_inside` — X11 pointer enter/leave watch and pointer/keep-zone queries

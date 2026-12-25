@@ -39,8 +39,8 @@ Run `./install.sh` to expose a source build in the desktop menu and `~/.local/bi
 - updater version comparison, release metadata parsing (including the Windows ZIP asset), `update_asset_url` platform selection, checksum parsing, and package-kind choice
 - hide-delay nanosecond conversion
 - autostart desktop-entry generation and enabled-state parsing
-- hover-preview dwell timing, running-app eligibility, active/first window selection, and four-edge card placement/clamping
-- `PreviewState` reset behavior and drag-to-reorder target clamping
+- hover-preview dwell timing, running-app eligibility, all-window grid layout/tile hit-testing, fade ramps, and four-edge card placement/clamping
+- `PreviewState`/`PreviewItem` reset behavior, snapshot urgent-flag parsing, and drag-to-reorder target clamping
 - running icon-theme lookup candidates derived from window classes (dotted, `.desktop`, and `-bin`/`.bin` names)
 
 Keep new pure logic in `dock_settings.blood`, `dock_model.blood`, or `dock_preview.blood` so it can be unit-tested. UI and X11 behavior are validated with a virtual X server:
@@ -53,7 +53,7 @@ env DISPLAY=:99 XDG_CONFIG_HOME=/tmp/blooddock-test ./run.sh
 
 ### Linux live smoke test and CI
 
-`tests/linux_smoke.sh [binary]` runs `tests/linux_smoke.py` against a real Linux binary with Xvfb, xfwm4, xterm, and the lavapipe software Vulkan ICD when available. It verifies dock placement, transparent rounded corners, no preview for a closed pinned app, a live preview card for a running app, and preview hiding on hover-out. Run it with:
+`tests/linux_smoke.sh [binary]` runs `tests/linux_smoke.py` against a real Linux binary with Xvfb, xfwm4, xterm, and the lavapipe software Vulkan ICD when available. It verifies the dock moves on-screen from its off-screen initial position, transparent rounded corners, no preview for a closed pinned app, a live interactive preview card for a running app, and preview hiding on hover-out. Run it with:
 
 ```sh
 bash tests/linux_smoke.sh ./BloodDock
@@ -75,12 +75,12 @@ Linux and Windows are co-equal targets. Run the parity gate locally before commi
 
 ```sh
 python tests/check_platform_parity.py
-# expected: PLATFORM_PARITY_OK version=1.3.3 ffi=28 backends=linux+windows ci=linux+windows
+# expected: PLATFORM_PARITY_OK version=1.3.4 ffi=30 backends=linux+windows ci=linux+windows
 ```
 
 It verifies that every `bd_*` FFI hook declared in `pub extern service X11Dock` is defined in both `native/dock_x11.c` and `native/dock_win.c`, that `package.blood` has matching Linux and Windows link targets with `-std=c23` and the shared `bd_*` symbol filter, that version metadata in `package.blood`, `dock_runtime.blood`, `packaging/`, `docs/windows.md`, `docs/installation.md`, and `CHANGELOG.md` matches, and that CI runs check/test/lint/build/packaging plus both live smoke tests and this gate on Linux and Windows runners. Both CI jobs must pass on the same commit before tagging a release.
 
-Useful checks in the virtual display: placement on all four edges, hide/show animation progress and overshoot, auto-hide delay and trigger widths, vertical action strip width (`144 px` when open), workspace filtering across EWMH desktops, dock-size/auto-fit geometry, Preferences live preview, hover-preview dwell/card placement across all four edges, and updater check/download flow against a local fixture server with a fake `pkexec` in `PATH`.
+Useful checks in the virtual display: placement on all four edges, hide/show animation progress and overshoot, auto-hide delay and trigger widths, vertical action strip width (`144 px` when open), workspace filtering across EWMH desktops, dock-size/auto-fit geometry, Preferences live preview and pinned-app search, hover-preview dwell/all-window grid/card placement across all four edges/click-to-focus/click-away dismiss, and updater check/download flow against a local fixture server with a fake `pkexec` in `PATH`.
 
 ## Adding a setting
 
@@ -96,7 +96,7 @@ Useful checks in the virtual display: placement on all four edges, hide/show ani
 - Add the message to `Msg` in `main.blood`.
 - Handle it in `on()`; avoid doing native/IO work there unless needed.
 - For runner/native work, set a State flag in `on()` and process it in the post-turn loop in `main()`.
-- Declare repeating timers in `shell()` only while their feature is active (as with `autohide`, `anim`, and the 33 ms `preview` tick used only while hovering or previewing) so idle turns stay cheap.
+- Declare repeating timers in `shell()` only while their feature is active (as with `autohide`, `anim`, the 33 ms `preview` tick used only while hovering or previewing, the 16 ms `preview_fx` fade tick, and the 120 ms `attention` pulse tick while an app is urgent) so idle turns stay cheap.
 
 ## Native helper changes
 
@@ -112,9 +112,9 @@ source dev-env.sh
 "$BLOOD_CC" -std=c23 -I"$DEPS/include" -c native/dock_x11.c -Wall -Wextra -o /tmp/dock_x11.o
 ```
 
-`bd_query` output is line-oriented (`A <hex>` and `W <hex> <instance.class>`); preserve this format when extending runtime parsing.
+`bd_query` output is line-oriented (`A <hex>` and `W <hex> <instance.class> <0|1>` with the trailing urgency flag); preserve this format when extending runtime parsing.
 
-Hover-preview native hooks are `bd_place_preview` (move/shape/raise and click-through the borderless preview window), `bd_preview_title` (UTF-8 window title), and `bd_preview_capture` (RGBA thumbnail of a window drawable). `bd_place_preview` must never activate the window; on X11 it applies an empty `ShapeInput` region and on Windows the UI host sets `WS_EX_TRANSPARENT`/no-activate for the preview panel.
+Hover-preview native hooks are `bd_place_preview` (move/shape/raise the interactive borderless preview window without activating it), `bd_preview_title` (UTF-8 window title), `bd_preview_capture` (RGBA thumbnail of a window drawable), `bd_pointer_over_rect` (logical root-coordinate rectangle pointer check for the hover bridge), and `bd_pointer_down` (mouse-button polling for click-away dismissal). Do not apply an empty X11 `ShapeInput` mask or `WS_EX_TRANSPARENT` to the preview window, because clicking a window tile must reach the preview; instead the app polls `bd_pointer_down` and dismisses on presses outside the card rectangle.
 
 Windows-only hooks (`bd_win_message_box`, `bd_win_autostart_set`, `bd_win_autostart_enabled`) have safe stubs in `native/dock_x11.c`. The Windows updater helpers `bd_update_check_start` and `bd_update_install_start` write hidden PowerShell scripts into `%APPDATA%\blooddock` and run them with `CreateProcessW`; the same status files (`update-check.rc/.json`, `update-install.rc/.error/.log`) are polled by `main.blood` on both platforms.
 

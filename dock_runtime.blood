@@ -25,6 +25,8 @@ pub extern service X11Dock {
     fn bd_win_launch_file() -> i32 = "bd_win_launch_file";
     fn bd_win_message_box(title: [u8], msg: [u8]) -> i32 = "bd_win_message_box";
     fn bd_win_window_icon(win: u64, mut out: [u8]) -> i32 = "bd_win_window_icon";
+    fn bd_pointer_over_rect(win: u64, x: i32, y: i32, w: i32, h: i32) -> i32 = "bd_pointer_over_rect";
+    fn bd_pointer_down() -> i32 = "bd_pointer_down";
     fn bd_win_autostart_set(enabled: i32) -> i32 = "bd_win_autostart_set";
     fn bd_win_autostart_enabled() -> i32 = "bd_win_autostart_enabled";
     fn bd_place_preview(x: i32, y: i32, w: i32, h: i32, r: i32) -> i32 = "bd_place_preview";
@@ -38,7 +40,7 @@ pub fn os_is_windows() -> bool needs { std.sys.Env } {
 }
 
 /// Current application version shown by the updater UI.
-pub const APP_VERSION: str = "1.3.3";
+pub const APP_VERSION: str = "1.3.4";
 
 /// File locations for the dock.
 pub struct DockPaths {
@@ -58,6 +60,8 @@ pub struct DockApp {
     pub active_win: u64
     pub active: bool
     pub proc_running: bool
+    /// True when one of the app's windows requests user attention (urgency / flash).
+    pub urgent: bool
     /// True for apps pinned in `apps.conf`; false for running-only apps shown on the dock.
     pub pinned: bool
 }
@@ -679,6 +683,7 @@ fn finish_app(move e: DesktopEntry, home: str, themes: Vec<str>, pinned: bool) -
         active_win: 0u64
         active: false
         proc_running: false
+        urgent: false
         pinned: pinned
     })
 }
@@ -834,6 +839,7 @@ fn generic_running_app(cls: str) -> DockApp {
         active_win: 0u64
         active: false
         proc_running: false
+        urgent: false
         pinned: false
     }
 }
@@ -896,6 +902,7 @@ pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland
         let nw: Vec<u64> = []
         let na_win: u64 = 0u64
         let na = false
+        let na_urgent = false
         for k in 0..snap.windows.len() {
             if class_matches(snap.windows[k].class, apps[i].aliases) {
                 let wid = snap.windows[k].id
@@ -904,15 +911,17 @@ pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland
                     na = true
                     na_win = wid
                 }
+                if snap.windows[k].urgent { na_urgent = true }
             }
         }
         let np = if wayland && nw.is_empty() { proc_matches_any(procs, apps[i].aliases) } else { false }
-        if apps[i].windows != nw || apps[i].active_win != na_win || apps[i].active != na || apps[i].proc_running != np {
+        if apps[i].windows != nw || apps[i].active_win != na_win || apps[i].active != na || apps[i].proc_running != np || apps[i].urgent != na_urgent {
             changed = true
             apps[i].windows = nw
             apps[i].active_win = na_win
             apps[i].active = na
             apps[i].proc_running = np
+            apps[i].urgent = na_urgent
         }
     }
 

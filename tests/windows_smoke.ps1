@@ -116,13 +116,13 @@ update_auto_check=false
         $handle = [WinSmoke]::Find([uint32]$proc.Id, "BloodDock")
         if ($handle -ne 0) {
             $rect = [WinSmoke]::Rect($handle)
-            if ($rect[0] -gt 0 -or $rect[1] -gt 0) { break }
+            if ($rect[0] -ge 0 -and $rect[1] -ge 0 -and $rect[2] -gt 0 -and $rect[3] -gt 0) { break }
         }
         Start-Sleep -Milliseconds 250
     }
     if ($handle -eq 0) { throw "BloodDock window did not appear" }
-    if (-not $rect -or $rect[2] -lt 120 -or $rect[3] -lt 30) {
-        throw "BloodDock window geometry unexpected: $($rect -join ',')"
+    if (-not $rect -or $rect[0] -lt 0 -or $rect[1] -lt 0 -or $rect[2] -lt 120 -or $rect[3] -lt 30) {
+        throw "BloodDock window not placed on-screen / geometry unexpected: $($rect -join ',')"
     }
 
     $shape = ""

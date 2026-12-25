@@ -351,6 +351,23 @@ int bd_pointer_inside(uint64_t win, int kx, int ky, int kw, int kh) {
     return (lx >= rx && lx < rx + rw && ly >= ry && ly < ry + rh) ? 1 : 0;
 }
 
+int bd_pointer_over_rect(uint64_t win, int x, int y, int w, int h) {
+    if (w <= 0 || h <= 0) return 0;
+    HWND hw = (HWND)(uintptr_t)win;
+    POINT p;
+    if (!GetCursorPos(&p)) return 0;
+    float s = (hw && IsWindow(hw)) ? win_scale(hw) : 1.0f;
+    float lx = (float)p.x / s;
+    float ly = (float)p.y / s;
+    return (lx >= (float)x && lx < (float)(x + w) && ly >= (float)y && ly < (float)(y + h)) ? 1 : 0;
+}
+
+int bd_pointer_down(void) {
+    return ((GetAsyncKeyState(VK_LBUTTON) & 0x8000)
+            || (GetAsyncKeyState(VK_RBUTTON) & 0x8000)
+            || (GetAsyncKeyState(VK_MBUTTON) & 0x8000)) ? 1 : 0;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Window snapshots / overlap / actions                                       */
 /* -------------------------------------------------------------------------- */
@@ -450,6 +467,71 @@ typedef struct {
     DWORD self_pid;
 } QueryCtx;
 
+#define BD_MAX_ATTENTION 64
+static HWND g_shell_hook = NULL;
+static UINT g_shell_hook_msg = 0;
+static HWND g_attention[BD_MAX_ATTENTION];
+static int g_attention_count = 0;
+
+static int attention_has(HWND h) {
+    for (int i = 0; i < g_attention_count; i++) {
+        if (g_attention[i] == h) return 1;
+    }
+    return 0;
+}
+
+static void attention_remove(HWND h) {
+    for (int i = 0; i < g_attention_count; i++) {
+        if (g_attention[i] == h) {
+            g_attention[i] = g_attention[--g_attention_count];
+            return;
+        }
+    }
+}
+
+static void attention_add(HWND h) {
+    if (!h || attention_has(h)) return;
+    if (g_attention_count < BD_MAX_ATTENTION) {
+        g_attention[g_attention_count++] = h;
+    }
+}
+
+static LRESULT CALLBACK shell_hook_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (g_shell_hook_msg != 0u && msg == g_shell_hook_msg) {
+        HWND target = (HWND)lp;
+        if (wp == HSHELL_FLASH) {
+            attention_add(target);
+        } else if (wp == HSHELL_WINDOWACTIVATED
+                   || wp == (HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT)
+                   || wp == HSHELL_WINDOWDESTROYED) {
+            attention_remove(target);
+        }
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+static void ensure_shell_hook(void) {
+    if (g_shell_hook) return;
+    if (g_shell_hook_msg == 0u) {
+        g_shell_hook_msg = RegisterWindowMessageW(L"SHELLHOOK");
+        if (g_shell_hook_msg == 0u) return;
+    }
+    WNDCLASSW wc;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = shell_hook_proc;
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.lpszClassName = L"BloodDockShellHookWindow";
+    RegisterClassW(&wc);
+    g_shell_hook = CreateWindowExW(0u, L"BloodDockShellHookWindow", L"BloodDockShellHook",
+                                   0u, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL);
+    if (!g_shell_hook) return;
+    typedef BOOL (WINAPI *RegisterShellHookWindowFn)(HWND);
+    RegisterShellHookWindowFn reg = (RegisterShellHookWindowFn)(void *)GetProcAddress(
+        GetModuleHandleW(L"user32.dll"), "RegisterShellHookWindow");
+    if (reg) (void)reg(g_shell_hook);
+}
+
 static BOOL CALLBACK query_proc(HWND hwnd, LPARAM lp) {
     QueryCtx *ctx = (QueryCtx *)lp;
     if (!ctx || !ctx->out) return TRUE;
@@ -473,9 +555,10 @@ static BOOL CALLBACK query_proc(HWND hwnd, LPARAM lp) {
     if (!key_ok && !process_exe_key(pid, key, sizeof key, NULL, 0u)) return TRUE;
     if (strcmp(key, "blooddock") == 0) return TRUE;
     if (ctx->used + 160u >= ctx->cap) return FALSE;
+    int urgent = attention_has(hwnd) ? 1 : 0;
     int wrote = snprintf(ctx->out + ctx->used, ctx->cap - ctx->used,
-                         "W %llx %s\n",
-                         (unsigned long long)(uintptr_t)hwnd, key);
+                         "W %llx %s %d\n",
+                         (unsigned long long)(uintptr_t)hwnd, key, urgent);
     if (wrote <= 0) return FALSE;
     if ((size_t)wrote >= ctx->cap - ctx->used) return FALSE;
     ctx->used += (size_t)wrote;
@@ -491,6 +574,7 @@ int bd_query(unsigned char *out, size_t cap) {
     ctx.cap = cap;
     ctx.self_pid = GetCurrentProcessId();
     ctx.active = GetForegroundWindow();
+    ensure_shell_hook();
     char head[64];
     int hn = snprintf(head, sizeof head, "A %llx\n",
                       (unsigned long long)(uintptr_t)ctx.active);

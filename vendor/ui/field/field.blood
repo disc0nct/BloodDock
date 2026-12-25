@@ -110,6 +110,11 @@ pub fn field_single_line(text: str) -> str {
     out
 }
 
+pub fn TextField.new() -> TextField { TextField {} }
+
+/// Current committed single-line value.
+pub fn TextField.text(f: TextField) -> str { f.value.clone() }
+
 /// Reset is a new document. The previous document cannot leak through Undo.
 pub fn TextField.set(mut f: TextField, text: str) {
     f.rev += 1

@@ -1689,12 +1689,17 @@ static bool init_windowed_surface(WinShell *s) {
         RECT wr = { 0, 0, (LONG)s->w_pt, (LONG)s->h_pt };
         (void)AdjustWindowRectExForDpi(&wr, style, FALSE, ex_style, 96u);
         tl_win_creating_hwnd = NULL;
+        // Floating panels are positioned explicitly after creation (bd_move_raise /
+        // bd_place_preview). Creating them off-screen prevents a visible 0,0 frame before
+        // the first placement.
+        int initial_x = s->is_panel ? -32000 : CW_USEDEFAULT;
+        int initial_y = s->is_panel ? -32000 : CW_USEDEFAULT;
         HWND hwnd = CreateWindowExW(
             ex_style,
             L"BloodUiWindowClass",
             wtitle,
             style,
-            CW_USEDEFAULT, CW_USEDEFAULT,
+            initial_x, initial_y,
             wr.right - wr.left,
             wr.bottom - wr.top,
             NULL, NULL, GetModuleHandleW(NULL), s

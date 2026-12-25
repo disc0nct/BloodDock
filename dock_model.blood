@@ -69,6 +69,7 @@ pub struct DesktopEntry {
 pub struct WmWindow {
     pub id: u64
     pub class: str
+    pub urgent: bool
 }
 
 /// Decoded snapshot produced by `bd_query`.
@@ -542,8 +543,8 @@ pub fn parse_hex_u64(s: str) -> u64 {
     v
 }
 
-/// Parses the native helper's EWMH snapshot text:
-/// `A <active-hex>` followed by `W <window-hex> <instance.class>` lines.
+/// Parses the native helper's snapshot text:
+/// `A <active-hex>` followed by `W <window-hex> <instance.class> [urgent]` lines.
 pub fn parse_snapshot(text: str) -> X11Snapshot {
     let active: u64 = 0u64
     let windows: Vec<WmWindow> = []
@@ -554,7 +555,8 @@ pub fn parse_snapshot(text: str) -> X11Snapshot {
             active = parse_hex_u64(tok[1])
         } else if tok[0] == "W" && tok.len() >= 3u64 {
             let id = parse_hex_u64(tok[1])
-            if id != 0u64 { windows.push(WmWindow { id: id, class: tok[2].clone() }) }
+            let urgent = tok.len() >= 4u64 && tok[3] == "1"
+            if id != 0u64 { windows.push(WmWindow { id: id, class: tok[2].clone(), urgent: urgent }) }
         }
     }
     X11Snapshot { active: active, windows: windows }
@@ -734,6 +736,98 @@ pub fn preview_window_choice(windows: Vec<u64>, active: u64) -> u64 {
         }
     }
     if windows.len() > 0u64 { windows[0u64] } else { 0u64 }
+}
+
+/// Geometry for the hover-preview card that shows every open window of an app at once.
+@derive(Copy, Eq, Show)
+pub struct PreviewLayout {
+    pub card_w: f32
+    pub card_h: f32
+    pub cols: u64
+    pub rows: u64
+    pub tile_w: f32
+    pub thumb_h: f32
+    pub tile_h: f32
+    pub gap: f32
+    pub pad: f32
+    pub header_h: f32
+    pub grid_y: f32
+    pub empty_h: f32
+}
+
+/// Computes a grid that keeps every window visible and clickable without paging or arrows.
+/// Column count grows with the window count so the card stays within roughly 700x690 logical px.
+pub fn preview_layout(count: u64) -> PreviewLayout {
+    let pad: f32 = 12.0
+    let header_h: f32 = 36.0
+    let grid_y = pad + header_h + 8.0
+    if count == 0u64 {
+        return PreviewLayout {
+            card_w: 320.0
+            card_h: pad + header_h + 8.0 + 116.0 + pad
+            cols: 0u64
+            rows: 0u64
+            tile_w: 0.0
+            thumb_h: 0.0
+            tile_h: 0.0
+            gap: 0.0
+            pad: pad
+            header_h: header_h
+            grid_y: grid_y
+            empty_h: 116.0
+        }
+    }
+    let cols: u64 = if count <= 1u64 { 1u64 } else if count <= 4u64 { 2u64 } else if count <= 9u64 { 3u64 } else if count <= 16u64 { 4u64 } else if count <= 25u64 { 5u64 } else { 6u64 }
+    let tile_w: f32 = if cols == 1u64 { 296.0 } else if cols == 2u64 { 196.0 } else if cols == 3u64 { 160.0 } else if cols == 4u64 { 138.0 } else if cols == 5u64 { 118.0 } else { 104.0 }
+    let thumb_h: f32 = if cols == 1u64 { 166.0 } else if cols == 2u64 { 110.0 } else if cols == 3u64 { 90.0 } else if cols == 4u64 { 78.0 } else if cols == 5u64 { 66.0 } else { 58.0 }
+    let gap: f32 = 10.0
+    let tile_h = thumb_h + 4.0 + 32.0
+    let rows = (count + cols - 1u64) / cols
+    let card_w = pad * 2.0 + cols.to_f32() * tile_w + (cols - 1u64).to_f32() * gap
+    let card_h = grid_y + rows.to_f32() * tile_h + (rows - 1u64).to_f32() * gap + pad
+    PreviewLayout {
+        card_w: card_w
+        card_h: card_h
+        cols: cols
+        rows: rows
+        tile_w: tile_w
+        thumb_h: thumb_h
+        tile_h: tile_h
+        gap: gap
+        pad: pad
+        header_h: header_h
+        grid_y: grid_y
+        empty_h: 116.0
+    }
+}
+
+/// Left edge of a tile in the preview grid.
+pub fn preview_tile_x(l: PreviewLayout, col: u64) -> f32 {
+    l.pad + col.to_f32() * (l.tile_w + l.gap)
+}
+
+/// Top edge of a tile in the preview grid, relative to the card.
+pub fn preview_tile_y(l: PreviewLayout, row: u64) -> f32 {
+    l.grid_y + row.to_f32() * (l.tile_h + l.gap)
+}
+
+/// Resolves a card-local click position to a window tile index, or -1 outside every tile.
+pub fn preview_tile_index(l: PreviewLayout, count: u64, x: f32, y: f32) -> i64 {
+    if count == 0u64 || l.cols == 0u64 { return -1i64 }
+    let gx = x - l.pad
+    let gy = y - l.grid_y
+    if gx < 0.0 || gy < 0.0 { return -1i64 }
+    let stride_x = l.tile_w + l.gap
+    let stride_y = l.tile_h + l.gap
+    if stride_x <= 0.0 || stride_y <= 0.0 { return -1i64 }
+    let col = (gx / stride_x).to_u64()
+    let row = (gy / stride_y).to_u64()
+    if col >= l.cols || row >= l.rows { return -1i64 }
+    if gx - col.to_f32() * stride_x > l.tile_w { return -1i64 }
+    if gy - row.to_f32() * stride_y > l.tile_h { return -1i64 }
+    let idx = row * l.cols + col
+    if idx >= count { return -1i64 }
+    idx.to_i64()
 }
 
 fn preview_clamp(v: f32, lo: f32, hi: f32) -> f32 {

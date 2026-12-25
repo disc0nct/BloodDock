@@ -16,11 +16,12 @@
 - **Pinned + running apps** — desktop-entry discovery, icon themes (with optional SVG fallback on Linux), running-only icons after a hairline separator, and drag-to-reorder pinned icons; Start Menu + UWP AppsFolder discovery and cached shell icons on Windows.
 - **Smart first run** — starts with your web browser, file manager, terminal, and text editor pinned.
 - **Smooth zoom** — continuous bell-curve magnification with springy neighbour spacing.
-- **Hover window previews** — rest on a running or open app for 350 ms to see a smooth ~30 fps thumbnail of its active (or first) window with the app name and window title; the card never steals focus or clicks and hides when the pointer leaves. Closed pinned apps do not show previews.
+- **Hover window previews** — rest on a running or open app for 350 ms to see every open window of that app at once as live thumbnail tiles, with the app name and window titles. Click a tile to focus that window, click anywhere outside to dismiss, or move away for a smooth fade-out. Closed pinned apps do not show previews.
+- **Attention indicators** — apps whose windows request attention show a pulsing amber badge on the dock until focused (EWMH urgency on Linux, taskbar flash notifications on Windows), while app tiles fade/spring in and out as apps open and close.
 - **Dock size + auto-fit** — adjust bar thickness with the Dock size slider; Auto-adjust size shrinks icons and spacing to stay within 90% of the screen edge.
-- **Smooth hide/show motion** — animated edge slides in Glide, Spring, Snappy, or Instant styles with adjustable duration.
-- **Blood + Neon by default** — Blood, Midnight, and Graphite themes with Glass, Solid, Outline, and Neon finishes.
-- **Tabbed Preferences** — Appearance, Behavior, Placements, and Pinned Applications; the dock stays visible as a live preview.
+- **Smooth hide/show motion** — animated edge slides in Glide, Spring, Snappy, or Instant styles with adjustable duration, plus springy app-open/close icon transitions.
+- **Blood + Neon by default** — Blood, Midnight, and Graphite themes with Glass (translucent tinted glass with rim light and sheen), Solid, Outline, and Neon finishes.
+- **Tabbed Preferences** — Appearance, Behavior, Placements, and Pinned Applications (with live pinned/available app search); the dock stays visible as a live preview.
 - **Behavior controls** — hide delay, edge trigger width, current-workspace-only running apps, start at login, and update checks.
 - **Built-in updater** — background GitHub Releases check, SHA256 verification, and automatic package install/restart on Linux; Windows downloads the verified portable ZIP and replaces/restarts the dock.
 - **Auto-hide** — full off-screen auto-hide, or **intelligent auto-hide** that stays visible on a clear desktop and hides only when a window overlaps the dock; pauses while Preferences is open.
@@ -33,12 +34,13 @@
 | Action | Result |
 |---|---|
 | Left click | Launch, focus, or minimize the active app |
-| Hover | Smooth bell-curve zoom; rest 350 ms on a running app for a live preview card |
+| Hover | Smooth bell-curve zoom; rest 350 ms on a running app for a live preview card showing all of its windows; click a window tile to focus it |
 | Drag a pinned icon | Reorder pinned apps (also Up/Down in Preferences) |
 | Middle click | New window/instance |
 | Right click | Action strip: Open, New, Close, Pin (running apps) / Unpin (pinned apps), Settings, Quit, Back |
 | Right click → Settings | Tabbed Preferences with live dock preview |
 | Preferences → Behavior | Motion style/duration, auto-hide timing, workspace filter, start at login, update checks/install |
+| Preferences → Pinned Applications | Filter pinned and available apps, add/remove, and reorder with Up/Down |
 
 Configuration lives in `~/.config/blooddock` on Linux or `%APPDATA%\blooddock` on Windows (`apps.conf`, `settings.conf`).
 

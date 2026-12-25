@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.3.4] - 2026-12-25
+
+### Added
+
+- All-windows hover previews: resting on a running/open app shows every open window of that app at once as a live thumbnail grid (no paging arrows), with the app name, window count, and each window title. Click any tile to focus that exact window; click anywhere outside the card to dismiss it immediately; hovering the card keeps it open via a hover bridge; moving away fades it out after a short grace period. Cards fade/enter and fade/exit smoothly, resize reactively to the window count, capture up to two rotating tiles per 33 ms tick, and release each tile's image slot when a window closes or the card dismisses.
+- Attention indicators: apps whose windows request attention show a pulsing amber badge on their dock tile until focused. Linux reads `_NET_WM_STATE_DEMANDS_ATTENTION` or ICCCM `XUrgencyHint`; Windows registers a shell hook for `HSHELL_FLASH` and clears attention on activation or window destruction.
+- Pinned Applications search: the Preferences Pinned Applications tab now filters both pinned and available app lists by name or id (case-insensitive), with a **Clear** button, via a live text field.
+- App open/close dock motion: keyed app tiles fade/slide in with a spring when a new app opens and leave a fading exit ghost when an app closes; running/attention indicator state changes cross-fade with spring transitions.
+- New `bd_pointer_over_rect` and `bd_pointer_down` FFI hooks (implemented on both Linux and Windows) support the interactive preview hover bridge and click-away dismissal. Vendored UI `TextField.new()` and `TextField.text()` accessors support the pinned-app search field.
+
+### Changed
+
+- Dock style refresh: Glass now uses the cross-platform glass shader as real translucent tinted glass with rim highlight, prism, and sheen; Solid has an opaque surface with a crisp hairline and drop shadow; Outline uses dark glass with an accent rim and glow; Neon uses luminous accent-rimmed glass.
+- Hover previews are now interactive `FloatingPanel` windows (`NoKey` focus, no click-through/empty input mask) rather than pointer-ignoring panels, so window tiles accept clicks without taking keyboard focus.
+
+### Fixed
+
+- Dock no longer flashes at the top-left corner before its first placement: Windows floating panels and Linux X11 windows are created off-screen at `-32000,-32000` and placed explicitly by BloodDock; both live smoke tests now require on-screen coordinates before accepting placement.
+- Linux smoke test verifies the dock moved from its off-screen start to an on-screen position instead of treating `-32000` as placed.
+
 ## [1.3.3] - 2026-12-25
 
 ### Fixed

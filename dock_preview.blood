@@ -1,54 +1,158 @@
 namespace blooddock
 
+pub const PREVIEW_ENTER_MS: u64 = 140u64
+pub const PREVIEW_FADE_MS: u64 = 180u64
+
+fn preview_smooth(t: f32) -> f32 {
+    let c = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    c * c * (3.0 - 2.0 * c)
+}
+
+/// Opacity ramp for the incoming preview card (smooth ease-in/out over PREVIEW_ENTER_MS).
+pub fn preview_enter_alpha(elapsed_ms: u64) -> f32 {
+    if elapsed_ms >= PREVIEW_ENTER_MS { return 1.0 }
+    preview_smooth(elapsed_ms.to_f32() / PREVIEW_ENTER_MS.to_f32())
+}
+
+/// Opacity ramp for a dismissing preview card, fading from `from` to 0 over PREVIEW_FADE_MS.
+pub fn preview_exit_alpha(elapsed_ms: u64, from: f32) -> f32 {
+    let base = if from < 0.0 { 0.0 } else if from > 1.0 { 1.0 } else { from }
+    if elapsed_ms >= PREVIEW_FADE_MS { return 0.0 }
+    let t = elapsed_ms.to_f32() / PREVIEW_FADE_MS.to_f32()
+    base * (1.0 - preview_smooth(t))
+}
+
+/// One open window tile inside the hover-preview card. `img` is owned by the Preview window.
+pub struct PreviewItem {
+    pub win: u64
+    pub title: str
+    pub placeholder: str
+    pub has_frame: bool
+    pub img: ui.ImageId
+}
+
+pub fn PreviewItem.new(win: u64) -> PreviewItem {
+    PreviewItem {
+        win: win
+        title: ""
+        placeholder: "Capturing..."
+        has_frame: false
+        img: ui.ImageId.none()
+    }
+}
+
 /// Presentation state for the floating hover-preview card. Pure data + lifecycle helpers;
 /// capture timing and UI side effects stay in main.blood.
 pub struct PreviewState {
     pub visible: bool
+    pub closing: bool
+    pub alpha: f32
+    pub entered_ns: u64
+    pub close_ns: u64
+    pub close_from: f32
+    pub fx_due: bool
     pub due: bool
     pub app: i64
     pub candidate: i64
     pub since_ns: u64
     pub next_ns: u64
-    pub target: u64
-    pub title: str
-    pub placeholder: str
-    pub has_frame: bool
-    pub img: ui.ImageId
+    pub capture_cursor: u64
+    pub leave_ns: u64
+    pub pointer_down: bool
     pub placed: bool
     pub pos_x: f32
     pub pos_y: f32
+    pub pos_w: f32
+    pub pos_h: f32
+    pub items: Vec<PreviewItem>
 }
 
 pub fn PreviewState.new() -> PreviewState {
     PreviewState {
         visible: false
+        closing: false
+        alpha: 0.0
+        entered_ns: 0u64
+        close_ns: 0u64
+        close_from: 1.0
+        fx_due: false
         due: false
         app: -1i64
         candidate: -1i64
         since_ns: 0u64
         next_ns: 0u64
-        target: 0u64
-        title: ""
-        placeholder: ""
-        has_frame: false
-        img: ui.ImageId.none()
+        capture_cursor: 0u64
+        leave_ns: 0u64
+        pointer_down: false
         placed: false
         pos_x: 0.0
         pos_y: 0.0
+        pos_w: 0.0
+        pos_h: 0.0
+        items: []
     }
+}
+
+/// Starts a fresh card for `app_idx`, fading in from opacity 0.
+pub fn PreviewState.show(mut p: PreviewState, app_idx: i64, now_ns: u64) {
+    p.visible = true
+    p.closing = false
+    p.alpha = 0.0
+    p.entered_ns = now_ns
+    p.close_ns = 0u64
+    p.close_from = 1.0
+    p.fx_due = true
+    p.due = true
+    p.app = app_idx
+    p.capture_cursor = 0u64
+    p.leave_ns = 0u64
+    p.pointer_down = false
+    p.placed = false
+    p.items.clear()
+}
+
+/// Begins the fade-out dismissal animation; items stay visible until alpha reaches 0.
+pub fn PreviewState.begin_close(mut p: PreviewState, now_ns: u64) {
+    if !p.visible || p.closing { return }
+    p.closing = true
+    p.close_ns = now_ns
+    p.close_from = p.alpha
+    p.leave_ns = 0u64
+    p.fx_due = true
+}
+
+/// Advances enter/fade opacity from the monotonic clock. Returns true when a closing card finished.
+pub fn PreviewState.step(mut p: PreviewState, now_ns: u64) -> bool {
+    if !p.visible { p.alpha = 0.0; return false }
+    if p.closing {
+        let elapsed_ms = if now_ns > p.close_ns { (now_ns - p.close_ns) / 1_000_000u64 } else { 0u64 }
+        p.alpha = preview_exit_alpha(elapsed_ms, p.close_from)
+        return p.alpha <= 0.001
+    }
+    let elapsed_ms = if now_ns > p.entered_ns { (now_ns - p.entered_ns) / 1_000_000u64 } else { 0u64 }
+    p.alpha = preview_enter_alpha(elapsed_ms)
+    false
 }
 
 /// Clears the card and its per-frame presentation state while keeping the candidate selection
 /// fields owned by update_preview reset through explicit callers.
 pub fn PreviewState.hide(mut p: PreviewState) {
     p.visible = false
+    p.closing = false
+    p.alpha = 0.0
+    p.entered_ns = 0u64
+    p.close_ns = 0u64
+    p.close_from = 1.0
+    p.fx_due = false
     p.app = -1i64
-    p.target = 0u64
-    p.has_frame = false
-    p.title = ""
-    p.placeholder = ""
+    p.capture_cursor = 0u64
     p.placed = false
     p.pos_x = 0.0
     p.pos_y = 0.0
+    p.pos_w = 0.0
+    p.pos_h = 0.0
     p.next_ns = 0u64
+    p.leave_ns = 0u64
+    p.pointer_down = false
+    p.items.clear()
 }

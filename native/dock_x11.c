@@ -48,6 +48,28 @@ int bd_win_window_icon(uint64_t win, unsigned char *out, size_t cap) {
     return 0;
 }
 
+/// True when the pointer is inside the given logical root-coordinate rectangle.
+int bd_pointer_over_rect(uint64_t win, int x, int y, int w, int h) {
+    (void)win;
+    Display *d = bd_display();
+    if (!d || w <= 0 || h <= 0) return 0;
+    Window root = DefaultRootWindow(d), rr, cr;
+    int rx = 0, ry = 0, wx = 0, wy = 0;
+    unsigned int mask = 0;
+    if (!XQueryPointer(d, root, &rr, &cr, &rx, &ry, &wx, &wy, &mask)) return 0;
+    return (rx >= x && rx < x + w && ry >= y && ry < y + h) ? 1 : 0;
+}
+
+int bd_pointer_down(void) {
+    Display *d = bd_display();
+    if (!d) return 0;
+    Window root = DefaultRootWindow(d), rr, cr;
+    int rx = 0, ry = 0, wx = 0, wy = 0;
+    unsigned int mask = 0;
+    if (!XQueryPointer(d, root, &rr, &cr, &rx, &ry, &wx, &wy, &mask)) return 0;
+    return (mask & (Button1Mask | Button2Mask | Button3Mask)) ? 1 : 0;
+}
+
 static int bd_ignore_xerror(Display *d, XErrorEvent *ev) {
     (void)d;
     (void)ev;
@@ -262,6 +284,7 @@ int bd_query(char *out, size_t cap) {
     used = bd_append(out, cap, used, tmp);
     Atom type_atom = XInternAtom(d, "_NET_WM_WINDOW_TYPE", True);
     Atom state_atom = XInternAtom(d, "_NET_WM_STATE", True);
+    Atom demands_atom = XInternAtom(d, "_NET_WM_STATE_DEMANDS_ATTENTION", True);
 
     unsigned long *ids = NULL;
     unsigned long count = 0;
@@ -379,7 +402,17 @@ int bd_query(char *out, size_t cap) {
         char lower[256];
         for (size_t k = 0; k <= cl && k < sizeof lower; k++) lower[k] = (char)tolower((unsigned char)cls[k]);
         if (strstr(lower, "blooddock")) continue;
-        snprintf(tmp, sizeof tmp, "W %lx %s\n", wid, cls);
+        int urgent = 0;
+        if (demands_atom != None && bd_has_atom(d, (Window)wid, state_atom, "_NET_WM_STATE_DEMANDS_ATTENTION")) {
+            urgent = 1;
+        } else {
+            XWMHints *hints = XGetWMHints(d, (Window)wid);
+            if (hints) {
+                if ((hints->flags & XUrgencyHint) != 0) urgent = 1;
+                XFree(hints);
+            }
+        }
+        snprintf(tmp, sizeof tmp, "W %lx %s %d\n", wid, cls, urgent);
         used = bd_append(out, cap, used, tmp);
     }
     if (ids) free(ids);
@@ -467,7 +500,6 @@ int bd_place_preview(int x, int y, int w, int h, int r) {
     if (!win) return 0;
     if (w > 0 && h > 0) {
         bd_shape((unsigned long)win, w, h, r);
-        XShapeCombineMask(d, win, ShapeInput, 0, 0, None, ShapeSet);
     }
     XMoveWindow(d, win, x, y);
     XRaiseWindow(d, win);

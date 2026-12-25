@@ -470,17 +470,22 @@ test "preview state hides all presentation fields" {
     assert !p.visible && p.app == -1i64 && p.candidate == -1i64
     p.visible = true
     p.app = 2i64
-    p.target = 0x55u64
-    p.has_frame = true
-    p.title = "Title"
-    p.placeholder = "None"
+    p.items.push(PreviewItem.new(0x55u64))
+    p.items[0].has_frame = true
+    p.items[0].title = "Title"
+    p.items[0].placeholder = "None"
+    p.capture_cursor = 2u64
     p.placed = true
     p.pos_x = 10.0
     p.pos_y = 20.0
+    p.pos_w = 426.0
+    p.pos_h = 214.0
     p.next_ns = 123u64
+    p.leave_ns = 456u64
     p.hide()
-    assert !p.visible && p.app == -1i64 && p.target == 0u64 && !p.has_frame
-    assert p.title == "" && p.placeholder == "" && !p.placed && p.pos_x == 0.0 && p.pos_y == 0.0 && p.next_ns == 0u64
+    assert !p.visible && p.app == -1i64 && p.items.len() == 0u64 && p.capture_cursor == 0u64
+    assert !p.placed && p.pos_x == 0.0 && p.pos_y == 0.0 && p.pos_w == 0.0 && p.pos_h == 0.0
+    assert p.next_ns == 0u64 && p.leave_ns == 0u64
 }
 
 test "drag reorder target clamps to pinned icons" {
@@ -490,4 +495,63 @@ test "drag reorder target clamps to pinned icons" {
     assert drag_reorder_target(2u64, 50.0, 400.0, 60.0, 4u64) == 3u64
     assert drag_reorder_target(3u64, 50.0, 50.0, 0.0, 4u64) == 3u64
     assert drag_reorder_target(0u64, 50.0, 80.0, 60.0, 0u64) == 0u64
+}
+
+test "preview all-window grid layout and enter/fade animation" {
+    let empty = preview_layout(0u64)
+    assert empty.cols == 0u64 && empty.card_w == 320.0 && empty.card_h == 184.0
+    let one = preview_layout(1u64)
+    assert one.cols == 1u64 && one.rows == 1u64 && one.card_w == 320.0 && one.card_h == 270.0
+    let two = preview_layout(2u64)
+    assert two.cols == 2u64 && two.rows == 1u64 && two.card_w == 426.0 && two.card_h == 214.0
+    let four = preview_layout(4u64)
+    assert four.cols == 2u64 && four.rows == 2u64 && four.card_w == 426.0 && four.card_h == 370.0
+    let nine = preview_layout(9u64)
+    assert nine.cols == 3u64 && nine.rows == 3u64 && nine.card_w == 524.0 && nine.card_h == 466.0
+    let sixteen = preview_layout(16u64)
+    assert sixteen.cols == 4u64 && sixteen.rows == 4u64 && sixteen.card_w == 606.0 && sixteen.card_h == 554.0
+
+    let c1 = preview_tile_x(two, 0u64) + two.tile_w * 0.5
+    let c2 = preview_tile_x(two, 1u64) + two.tile_w * 0.5
+    let cy = preview_tile_y(two, 0u64) + two.tile_h * 0.5
+    assert preview_tile_index(two, 2u64, c1, cy) == 0i64
+    assert preview_tile_index(two, 2u64, c2, cy) == 1i64
+    assert preview_tile_index(two, 2u64, 5.0, cy) == -1i64
+    assert preview_tile_index(two, 2u64, c1, 10.0) == -1i64
+    assert preview_tile_index(two, 2u64, preview_tile_x(two, 0u64) + two.tile_w + 1.0, cy) == -1i64
+    let r2x = preview_tile_x(four, 1u64) + four.tile_w * 0.5
+    let r2y = preview_tile_y(four, 1u64) + four.tile_h * 0.5
+    assert preview_tile_index(four, 4u64, r2x, r2y) == 3i64
+    let three = preview_layout(3u64)
+    assert preview_tile_index(three, 3u64, preview_tile_x(three, 1u64) + 2.0, preview_tile_y(three, 1u64) + 2.0) == -1i64
+
+    assert preview_enter_alpha(0u64) == 0.0
+    assert preview_enter_alpha(PREVIEW_ENTER_MS) == 1.0
+    assert preview_enter_alpha(PREVIEW_ENTER_MS + 50u64) == 1.0
+    assert preview_enter_alpha(70u64) > 0.0 && preview_enter_alpha(70u64) < 1.0
+    assert preview_exit_alpha(0u64, 1.0) == 1.0
+    assert preview_exit_alpha(PREVIEW_FADE_MS, 1.0) == 0.0
+    assert preview_exit_alpha(90u64, 1.0) > 0.0 && preview_exit_alpha(90u64, 1.0) < 1.0
+
+    let p = PreviewState.new()
+    p.show(3i64, 1_000_000u64)
+    assert p.visible && !p.closing && p.app == 3i64 && p.alpha == 0.0 && p.items.len() == 0u64
+    p.items.push(PreviewItem.new(0x10u64))
+    p.items.push(PreviewItem.new(0x20u64))
+    assert p.items.len() == 2u64 && p.items[1].win == 0x20u64
+    p.alpha = 1.0
+    p.begin_close(2_000_000u64)
+    assert p.closing && p.close_from == 1.0
+    assert !p.step(2_000_000u64 + PREVIEW_FADE_MS * 1_000_000u64) || p.alpha <= 0.001
+    assert p.step(2_000_000u64 + PREVIEW_FADE_MS * 1_000_000u64)
+    p.begin_close(3_000_000u64)
+    assert p.closing
+    p.hide()
+    assert !p.visible && p.items.len() == 0u64
+}
+
+test "snapshot urgent attention flag parsing" {
+    let s = parse_snapshot("A 1\nW 10 foo.Foo 0\nW 11 bar.Bar 1\nW 12 baz.Baz 0\n")
+    assert s.windows.len() == 3u64
+    assert !s.windows[0].urgent && s.windows[1].urgent && !s.windows[2].urgent
 }

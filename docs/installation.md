@@ -121,4 +121,4 @@ Artifacts are written to `dist/`:
 - `blooddock-<version>-<release>.x86_64.rpm`
 - `SHA256SUMS`
 
-`VERSION` and `RELEASE` environment variables override the defaults (`1.3.3` and `1`). `BLOODDOCK_BIN` overrides the release binary path and `WGPU_LIB` overrides the bundled `libwgpu_native.so`.
+`VERSION` and `RELEASE` environment variables override the defaults (`1.3.4` and `1`). `BLOODDOCK_BIN` overrides the release binary path and `WGPU_LIB` overrides the bundled `libwgpu_native.so`.
