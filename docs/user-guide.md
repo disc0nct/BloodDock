@@ -140,7 +140,7 @@ When enabled, the dock hides completely off-screen after the pointer leaves its 
 
 ### Intelligent auto-hide
 
-The dock stays visible while the desktop is clear. It hides only when a visible normal window on the current workspace overlaps the dock area. Docked panels, desktop windows, popups, tooltips, notifications, and helper windows are ignored. Edge-touch reveal still works, and the dock reappears automatically when no visible window overlaps its area.
+The dock stays visible while the desktop is clear. It hides only when a visible normal window on the current workspace overlaps the dock area. Docked panels, desktop windows, popups, tooltips, notifications, and helper windows are ignored. Overlap is refreshed on the 60 ms auto-hide watch tick, so moving a window onto the dock hides it promptly even with **Hide delay** set to 0 ms (**Immediate**), and moving the window away brings the dock back within the same tick. Edge-touch reveal still works.
 
 While Preferences is open, auto-hide is paused so the dock stays visible as a live preview. When Preferences closes, normal hide behavior resumes.
 

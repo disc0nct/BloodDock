@@ -192,8 +192,11 @@ static float win_scale(HWND hwnd) {
 }
 
 static float dock_monitor_scale(void) {
-    HWND dock = FindWindowW(L"BloodUiWindowClass", BD_TITLE);
-    if (!dock) dock = FindWindowW(NULL, BD_TITLE);
+    static HWND dock = NULL;
+    if (!dock || !IsWindow(dock)) {
+        dock = FindWindowW(L"BloodUiWindowClass", BD_TITLE);
+        if (!dock) dock = FindWindowW(NULL, BD_TITLE);
+    }
     return win_scale(dock);
 }
 
@@ -686,19 +689,94 @@ typedef struct {
     float scale;
 } OverlapCtx;
 
+// Window movement/resize/show/hide events invalidate the overlap cache immediately; the
+// cached value also expires after 1 s as a fallback for events WinEvent does not deliver.
+#ifndef EVENT_OBJECT_CLOAKED
+#define EVENT_OBJECT_CLOAKED 0x8017
+#endif
+#ifndef EVENT_OBJECT_UNCLOAKED
+#define EVENT_OBJECT_UNCLOAKED 0x8018
+#endif
+#ifndef EVENT_SYSTEM_DESKTOPSWITCH
+#define EVENT_SYSTEM_DESKTOPSWITCH 0x0020
+#endif
+
+#define BD_OVERLAP_HOOKS 11
+static LONG g_overlap_dirty = 1;
+static int g_overlap_hook_tried = 0;
+static int g_overlap_hooks_installed = 0;
+static int g_overlap_cache_valid = 0;
+static int g_oc_x = 0, g_oc_y = 0, g_oc_w = 0, g_oc_h = 0;
+static int g_oc_hit = 0, g_oc_ws = 0;
+static float g_oc_scale = 0.0f;
+static ULONGLONG g_oc_tick = 0u;
+
+static void overlap_mark_dirty(void) {
+    InterlockedExchange(&g_overlap_dirty, 1);
+}
+
+static void CALLBACK overlap_event_proc(HWINEVENTHOOK hook, DWORD event, HWND hwnd,
+                                         LONG id_object, LONG id_child,
+                                         DWORD event_thread, DWORD event_time) {
+    (void)hook; (void)hwnd; (void)event_thread; (void)event_time;
+    if (event == EVENT_OBJECT_LOCATIONCHANGE
+        || event == EVENT_OBJECT_CREATE || event == EVENT_OBJECT_DESTROY
+        || event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_HIDE
+        || event == EVENT_OBJECT_CLOAKED || event == EVENT_OBJECT_UNCLOAKED) {
+        if (id_object == OBJID_WINDOW && id_child == 0) overlap_mark_dirty();
+        return;
+    }
+    overlap_mark_dirty();
+}
+
+static void ensure_overlap_hook(void) {
+    if (g_overlap_hook_tried) return;
+    g_overlap_hook_tried = 1;
+    DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+    DWORD events[BD_OVERLAP_HOOKS] = {
+        EVENT_SYSTEM_FOREGROUND,
+        EVENT_SYSTEM_DESKTOPSWITCH,
+        EVENT_SYSTEM_MINIMIZESTART,
+        EVENT_SYSTEM_MINIMIZEEND,
+        EVENT_OBJECT_CREATE,
+        EVENT_OBJECT_DESTROY,
+        EVENT_OBJECT_SHOW,
+        EVENT_OBJECT_HIDE,
+        EVENT_OBJECT_LOCATIONCHANGE,
+        EVENT_OBJECT_CLOAKED,
+        EVENT_OBJECT_UNCLOAKED,
+    };
+    for (int i = 0; i < BD_OVERLAP_HOOKS; i++) {
+        HWINEVENTHOOK h = SetWinEventHook(events[i], events[i], NULL, overlap_event_proc,
+                                          0u, 0u, flags);
+        if (h) g_overlap_hooks_installed++;
+    }
+}
+
 static BOOL CALLBACK overlap_proc(HWND hwnd, LPARAM lp) {
     OverlapCtx *ctx = (OverlapCtx *)lp;
     if (!ctx || ctx->hit) return TRUE;
+    RECT wr;
+    if (!GetWindowRect(hwnd, &wr)) return TRUE;
+    float s = ctx->scale > 0.0f ? ctx->scale : 1.0f;
+    // Reject non-intersecting windows from the outer rect before the expensive shell/DWM checks.
+    float qx = (float)wr.left / s;
+    float qy = (float)wr.top / s;
+    float qw = (float)(wr.right - wr.left) / s;
+    float qh = (float)(wr.bottom - wr.top) / s;
+    if (!(qx < (float)(ctx->x + ctx->w) && qx + qw > (float)ctx->x
+          && qy < (float)(ctx->y + ctx->h) && qy + qh > (float)ctx->y)) {
+        return TRUE;
+    }
     DWORD pid = 0u;
     GetWindowThreadProcessId(hwnd, &pid);
     if (pid == 0u || pid == ctx->self_pid) return TRUE;
     if (IsIconic(hwnd)) return TRUE;
     if (!window_looks_normal(hwnd, NULL, 0u)) return TRUE;
-    RECT r;
+    RECT r = wr;
     if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof r))) {
-        if (!GetWindowRect(hwnd, &r)) return TRUE;
+        r = wr;
     }
-    float s = ctx->scale > 0.0f ? ctx->scale : 1.0f;
     float lx = (float)r.left / s;
     float ly = (float)r.top / s;
     float lw = (float)(r.right - r.left) / s;
@@ -712,11 +790,30 @@ static BOOL CALLBACK overlap_proc(HWND hwnd, LPARAM lp) {
 
 int bd_window_overlaps(int x, int y, int w, int h) {
     if (w <= 0 || h <= 0) return 0;
+    ensure_overlap_hook();
+    float scale = dock_monitor_scale();
+    ULONGLONG now = GetTickCount64();
+    if (g_overlap_hooks_installed > 0 && g_overlap_cache_valid
+        && g_oc_x == x && g_oc_y == y && g_oc_w == w && g_oc_h == h
+        && g_oc_ws == g_workspace_only && g_oc_scale == scale
+        && InterlockedCompareExchange(&g_overlap_dirty, 0, 0) == 0
+        && now - g_oc_tick < 1000u) {
+        return g_oc_hit;
+    }
+    InterlockedExchange(&g_overlap_dirty, 0);
     OverlapCtx ctx;
     ctx.x = x; ctx.y = y; ctx.w = w; ctx.h = h; ctx.hit = 0;
     ctx.self_pid = GetCurrentProcessId();
-    ctx.scale = dock_monitor_scale();
+    ctx.scale = scale;
     EnumWindows(overlap_proc, (LPARAM)&ctx);
+    if (g_overlap_hooks_installed > 0) {
+        g_oc_x = x; g_oc_y = y; g_oc_w = w; g_oc_h = h;
+        g_oc_ws = g_workspace_only;
+        g_oc_scale = scale;
+        g_oc_hit = ctx.hit;
+        g_oc_tick = GetTickCount64();
+        g_overlap_cache_valid = 1;
+    }
     return ctx.hit;
 }
 

@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define BD_TITLE "BloodDock"
@@ -26,6 +27,18 @@
 
 static Display *g_dpy = NULL;
 static int g_workspace_only = 0;
+static int g_watch_armed = 0;
+static int g_overlap_dirty = 1;
+static int g_overlap_cache_valid = 0;
+static int g_oc_x = 0, g_oc_y = 0, g_oc_w = 0, g_oc_h = 0;
+static int g_oc_hit = 0, g_oc_ws = 0;
+static uint64_t g_oc_ms = 0u;
+
+static uint64_t bd_mono_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0u;
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000u);
+}
 
 /// Enables/disables filtering bd_query clients to the current EWMH desktop.
 int bd_set_workspace_only(int on) {
@@ -148,12 +161,50 @@ int bd_lower(unsigned long win) {
     return 1;
 }
 
+/// Drains queued helper-connection events, marking the overlap cache dirty when a top-level
+/// window changes geometry/visibility or the EWMH client list/desktop changes.
+static void bd_drain_events(Display *d) {
+    Window root = DefaultRootWindow(d);
+    XEvent ev;
+    while (XPending(d) > 0) {
+        XNextEvent(d, &ev);
+        switch (ev.type) {
+            case ConfigureNotify:
+            case MapNotify:
+            case UnmapNotify:
+            case DestroyNotify:
+            case CreateNotify:
+            case ReparentNotify:
+                g_overlap_dirty = 1;
+                break;
+            case PropertyNotify:
+                if (ev.xproperty.window == root) g_overlap_dirty = 1;
+                break;
+            default:
+                break;
+        }
+    }
+}
+
 /// Arms/disarms pointer enter/leave delivery on the helper connection for auto-hide.
+/// Also subscribes to root geometry/visibility changes so intelligent auto-hide overlap
+/// checks react immediately instead of waiting for the 1 s running-app poll.
 /// Returns the X11 connection fd (or -1).
 int bd_watch_pointer(unsigned long win, int on) {
     Display *d = bd_display();
     if (!d || !win) return -1;
-    XSelectInput(d, (Window)win, on ? (EnterWindowMask | LeaveWindowMask) : NoEventMask);
+    Window root = DefaultRootWindow(d);
+    if (on) {
+        XSelectInput(d, (Window)win, EnterWindowMask | LeaveWindowMask);
+        XSelectInput(d, root, SubstructureNotifyMask | PropertyChangeMask);
+        g_watch_armed = 1;
+        g_overlap_dirty = 1;
+    } else {
+        XSelectInput(d, (Window)win, NoEventMask);
+        XSelectInput(d, root, NoEventMask);
+        g_watch_armed = 0;
+        g_overlap_cache_valid = 0;
+    }
     XSync(d, False);
     return ConnectionNumber(d);
 }
@@ -164,8 +215,11 @@ int bd_watch_pointer(unsigned long win, int on) {
 int bd_pointer_inside(unsigned long win, int kx, int ky, int kw, int kh) {
     Display *d = bd_display();
     if (!d || !win) return 0;
-    XEvent ev;
-    while (XPending(d) > 0) XNextEvent(d, &ev);
+    if (g_watch_armed) bd_drain_events(d);
+    else {
+        XEvent ev;
+        while (XPending(d) > 0) XNextEvent(d, &ev);
+    }
     Window root = DefaultRootWindow(d), rr, cr;
     int rx = 0, ry = 0, wx = 0, wy = 0;
     unsigned int mask = 0;
@@ -833,11 +887,7 @@ static unsigned long bd_cardinal_one(Display *d, Window w, Atom prop) {
     return v;
 }
 
-/// Returns 1 when a visible normal window on the current workspace overlaps the root rectangle
-/// (x, y, w, h). Used by intelligent auto-hide so the dock stays open on a clear desktop.
-int bd_window_overlaps(int x, int y, int w, int h) {
-    Display *d = bd_display();
-    if (!d || w <= 0 || h <= 0) return 0;
+static int bd_window_overlaps_raw(Display *d, int x, int y, int w, int h) {
     Window root = DefaultRootWindow(d);
     Atom a_client = XInternAtom(d, "_NET_CLIENT_LIST", True);
     Atom a_cur = XInternAtom(d, "_NET_CURRENT_DESKTOP", True);
@@ -901,6 +951,36 @@ int bd_window_overlaps(int x, int y, int w, int h) {
         }
     }
     XFree(data);
+    return hit;
+}
+
+/// Returns 1 when a visible normal window on the current workspace overlaps the root rectangle
+/// (x, y, w, h). Used by intelligent auto-hide so the dock stays open on a clear desktop.
+int bd_window_overlaps(int x, int y, int w, int h) {
+    Display *d = bd_display();
+    if (!d || w <= 0 || h <= 0) return 0;
+    uint64_t now = 0u;
+    if (g_watch_armed) {
+        bd_drain_events(d);
+        now = bd_mono_ms();
+        if (g_overlap_cache_valid && !g_overlap_dirty
+            && g_oc_x == x && g_oc_y == y && g_oc_w == w && g_oc_h == h
+            && g_oc_ws == g_workspace_only
+            && now - g_oc_ms < 1000u) {
+            return g_oc_hit;
+        }
+        g_overlap_dirty = 0;
+    } else {
+        g_overlap_cache_valid = 0;
+    }
+    int hit = bd_window_overlaps_raw(d, x, y, w, h);
+    if (g_watch_armed) {
+        g_oc_x = x; g_oc_y = y; g_oc_w = w; g_oc_h = h;
+        g_oc_hit = hit;
+        g_oc_ws = g_workspace_only;
+        g_oc_ms = bd_mono_ms();
+        g_overlap_cache_valid = 1;
+    }
     return hit;
 }
 

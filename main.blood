@@ -109,7 +109,6 @@ struct State {
     placed: bool
     width: f32
     height: f32
-    watch_fd: i32
     auto_on: bool
     dock_hidden: bool
     watch_due: bool
@@ -397,7 +396,6 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
     if any_attention(s) {
         sh.every("attention", std.time.millis(ATTENTION_MS), Msg.AttentionTick)
     }
-    if s.watch_fd >= 0i32 { sh.fd(s.watch_fd, Msg.Watch) }
 }
 
 fn draw_icon_art(s: State, i: u64, sz: f32, mut v: ui.View<Msg>) {
@@ -1953,7 +1951,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             placed: false
             width: 0.0
             height: 0.0
-            watch_fd: -1i32
             auto_on: false
             dock_hidden: false
             watch_due: false
@@ -2032,7 +2029,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                         win_id = found
                         let hide_wanted = s.settings.auto_hide || s.settings.smart_hide
                         let arm: i32 = if hide_wanted { 1i32 } else { 0i32 }
-                        s.watch_fd = X11Dock.bd_watch_pointer(win_id, arm)
+                        let _ = X11Dock.bd_watch_pointer(win_id, arm)
                         if hide_wanted {
                             s.auto_on = true
                             s.dock_hidden = s.settings.auto_hide
@@ -2175,6 +2172,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                             if s.dock_hidden {
                                 s.hide_since_ns = 0u64
                                 let ps = X11Dock.bd_pointer_inside(win_id, s.trig_x.to_i32(), s.trig_y.to_i32(), s.trig_w.to_i32(), s.trig_h.to_i32())
+                                if s.settings.smart_hide && ps == 0i32 {
+                                    s.smart_overlap = X11Dock.bd_window_overlaps(s.show_x.to_i32(), s.show_y.to_i32(), s.show_w.to_i32(), s.show_h.to_i32()) == 1i32
+                                }
                                 let auto_show = s.settings.smart_hide && !s.smart_overlap
                                 if ps == 1i32 || auto_show {
                                     set_dock_hidden(mut s, false)
@@ -2185,6 +2185,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                                 }
                             } else {
                                 let ps = X11Dock.bd_pointer_inside(win_id, s.keep_x.to_i32(), s.keep_y.to_i32(), s.keep_w.to_i32(), s.keep_h.to_i32())
+                                if s.settings.smart_hide && ps == 0i32 {
+                                    s.smart_overlap = X11Dock.bd_window_overlaps(s.show_x.to_i32(), s.show_y.to_i32(), s.show_w.to_i32(), s.show_h.to_i32()) == 1i32
+                                }
                                 let should_hide = if s.settings.smart_hide { s.smart_overlap && ps == 0i32 } else { ps == 0i32 }
                                 if !should_hide {
                                     s.hide_since_ns = 0u64

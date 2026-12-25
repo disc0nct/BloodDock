@@ -2,7 +2,7 @@
 # Run from PowerShell 7 or Windows PowerShell 5.1 in the repository root:
 #   powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1
 param(
-    [string]$Version = "1.3.6",
+    [string]$Version = "1.3.7",
     [string]$Blood = "blood",
     [string]$Dist = "dist"
 )

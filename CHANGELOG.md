@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.7] - 2026-12-25
+
+### Fixed
+
+- **Intelligent auto-hide latency:** `smart_hide` overlap state was only refreshed on the 1 s running-app poll, so even with Hide delay set to 0 ms the dock could stay visible for up to a second after a window moved onto it (and wait just as long to reappear after the window moved away). The 60 ms auto-hide watch tick now refreshes overlap while the pointer is outside the dock.
+- `bd_window_overlaps` now caches its result and invalidates it from native window geometry/visibility events: Windows registers `SetWinEventHook` notifications for move/resize/show/hide/minimize/cloak/foreground/desktop changes, and Linux selects root `SubstructureNotifyMask`/`PropertyChangeMask` notifications on the helper display. The 1 s poll and settings-change checks remain as a fallback.
+
+### Changed
+
+- **Cheaper overlap scans:** Windows `overlap_proc` quick-rejects non-intersecting windows from `GetWindowRect` before shell/DWM checks, and the cached dock HWND avoids `FindWindowW` on overlap cache hits, reducing idle CPU with intelligent auto-hide enabled.
+- **Linux auto-hide cadence:** removed the unused `Shell.fd` registration for the X11 pointer watch. The Linux UI host does not implement `watch_fd`, so registering it forced the runner into its 4 ms degraded poll loop and synthetic `Msg.Watch` turns whenever auto-hide was active. The 60 ms auto-hide timer now drives pointer and overlap checks on both platforms.
+
 ## [1.3.6] - 2026-12-25
 
 ### Changed

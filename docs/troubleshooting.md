@@ -129,7 +129,7 @@ On Linux, disabling rewrites the entry with `Hidden=true` and `X-GNOME-Autostart
 
 ## Performance
 
-- Idle wakeups are capped by the runner's 250 ms wait interval, plus the 1 s running-window poll and, while auto-hide is active, the 60 ms pointer/edge check.
+- Idle wakeups are capped by the runner's 1 s wait interval, the 1 s running-window poll, and, while auto-hide is active, the 60 ms pointer/edge check. With intelligent auto-hide, overlap checks on that 60 ms timer reuse a native cache invalidated immediately by window move/visibility events, with a 1 s expiry as a fallback, so idle checks stay cheap.
 - The 16 ms animation timer is declared only while the dock is actively sliding; it disappears after the animation finishes.
 - Persistent high CPU usually indicates many running apps/processes on Wayland fallback, a stuck pointer/animation timer, or a duplicate process. Check with:
 
