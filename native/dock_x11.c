@@ -48,6 +48,8 @@ int bd_win_window_icon(uint64_t win, unsigned char *out, size_t cap) {
     return 0;
 }
 
+static Display *bd_display(void);
+
 /// True when the pointer is inside the given logical root-coordinate rectangle.
 int bd_pointer_over_rect(uint64_t win, int x, int y, int w, int h) {
     (void)win;
