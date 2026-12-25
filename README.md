@@ -21,8 +21,9 @@
 - **Dock size + auto-fit** — adjust bar thickness with the Dock size slider; Auto-adjust size shrinks icons and spacing to stay within 90% of the screen edge.
 - **Smooth hide/show motion** — animated edge slides in Glide, Spring, Snappy, or Instant styles with adjustable duration, plus springy app-open/close icon transitions.
 - **Blood + Neon by default** — Blood, Midnight, and Graphite themes with Glass (translucent tinted glass with rim light and sheen), Solid, Outline, and Neon finishes.
-- **Tabbed Preferences** — Appearance, Behavior, Placements, and Pinned Applications (with live pinned/available app search); the dock stays visible as a live preview.
-- **Behavior controls** — hide delay, edge trigger width, current-workspace-only running apps, start at login, and update checks.
+- **Tabbed Preferences** — Appearance, Behavior, Placements, Pinned Applications (with live pinned/available app search), and About (app/platform/license info plus the GitHub Release updater); the dock stays visible as a live preview.
+- **Behavior controls** — hide delay, edge trigger width, current-workspace-only running apps, and start at login.
+- **About tab** — version, platform/backend, toolkit, license, project address, and the GitHub Release update controls.
 - **Built-in updater** — background GitHub Releases check, SHA256 verification, and automatic package install/restart on Linux; Windows downloads the verified portable ZIP and replaces/restarts the dock.
 - **Auto-hide** — full off-screen auto-hide, or **intelligent auto-hide** that stays visible on a clear desktop and hides only when a window overlaps the dock; pauses while Preferences is open.
 - **Native backends** — one persistent X11/EWMH controller on Linux and a native Win32/D3D12 host on Windows 11 (preview).
@@ -39,7 +40,8 @@
 | Middle click | New window/instance |
 | Right click | Action strip: Open, New, Close, Pin (running apps) / Unpin (pinned apps), Settings, Quit, Back |
 | Right click → Settings | Tabbed Preferences with live dock preview |
-| Preferences → Behavior | Motion style/duration, auto-hide timing, workspace filter, start at login, update checks/install |
+| Preferences → Behavior | Motion style/duration, auto-hide timing, workspace filter, start at login |
+| Preferences → About | App/platform/license info and update checks/install |
 | Preferences → Pinned Applications | Filter pinned and available apps, add/remove, and reorder with Up/Down |
 
 Configuration lives in `~/.config/blooddock` on Linux or `%APPDATA%\blooddock` on Windows (`apps.conf`, `settings.conf`).

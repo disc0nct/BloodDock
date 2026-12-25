@@ -140,6 +140,8 @@ ps -o pid,pcpu,pmem,etime,args -p "$(pgrep -x BloodDock | head -1)"
 
 ## Updates
 
+The update controls live in **Preferences → About → Updates** (current version, **Check for updates**, **Install update**, and **Check for updates on startup**).
+
 ### Update check fails
 
 - On Linux the check needs network access to `api.github.com` and either `curl` or `wget` on `PATH`; transient files live in `~/.config/blooddock/update-check.*`.

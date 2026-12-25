@@ -39,6 +39,7 @@ Open Preferences by right-clicking any dock icon and choosing **Settings**.
 | Area | Summary |
 |---|---|
 | Platform | Linux X11 (Wayland through XWayland), Windows 11 preview (Win32/D3D12) |
+| Preferences | Appearance, Behavior, Placements, Pinned Applications, and About (info + updater) |
 | Default theme / style | Blood / Neon |
 | Default pins | Web browser, file manager, terminal, text editor |
 | Hide/show motion | Glide, Spring, Snappy, Instant with adjustable duration |

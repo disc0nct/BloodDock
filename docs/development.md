@@ -75,7 +75,7 @@ Linux and Windows are co-equal targets. Run the parity gate locally before commi
 
 ```sh
 python tests/check_platform_parity.py
-# expected: PLATFORM_PARITY_OK version=1.3.4 ffi=30 backends=linux+windows ci=linux+windows
+# expected: PLATFORM_PARITY_OK version=1.3.5 ffi=30 backends=linux+windows ci=linux+windows
 ```
 
 It verifies that every `bd_*` FFI hook declared in `pub extern service X11Dock` is defined in both `native/dock_x11.c` and `native/dock_win.c`, that `package.blood` has matching Linux and Windows link targets with `-std=c23` and the shared `bd_*` symbol filter, that version metadata in `package.blood`, `dock_runtime.blood`, `packaging/`, `docs/windows.md`, `docs/installation.md`, and `CHANGELOG.md` matches, and that CI runs check/test/lint/build/packaging plus both live smoke tests and this gate on Linux and Windows runners. Both CI jobs must pass on the same commit before tagging a release.

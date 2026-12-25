@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.3.5" date="2026-12-25">
+      <description>
+        <p>Adds a Preferences About tab with app, platform, toolkit, license, and project details, and moves the GitHub Release updater card there from Behavior.</p>
+      </description>
+    </release>
     <release version="1.3.4" date="2026-12-25">
       <description>
         <p>Adds all-window interactive hover-preview grids with click-to-focus and click-away dismissal, attention badges, pinned-app search, app open/close animations, refreshed Glass/Solid/Outline/Neon styles, and off-screen startup placement that removes the top-left dock flash.</p>

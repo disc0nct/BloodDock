@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.5] - 2026-12-25
+
+### Added
+
+- **Preferences → About tab:** shows BloodDock's tagline and description, version, active platform/backend (Linux X11/WGPU with XWayland support or Windows 11 Win32/D3D12/DirectComposition), toolkit (Blood + vendored UI), MIT license, and GitHub project address, plus the release/changelog note.
+- The **Updates** card (current version, Check for updates, Install update, and Check for updates on startup) moved from **Behavior** to the new **About** tab; Behavior keeps Motion, Auto-hide, Workspace & startup.
+
+### Changed
+
+- Settings tabs now number five (`Appearance`, `Behavior`, `Placements`, `Pinned Applications`, `About`); `SetTab` clamps the new index.
+
 ## [1.3.4] - 2026-12-25
 
 ### Added

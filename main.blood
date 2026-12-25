@@ -100,6 +100,7 @@ struct State {
     settings_dirty: bool
     settings_icon_done: bool
     settings_tab: u8
+    platform_label: str
     logo_rgba: Vec<u8>
     logo_img: ui.ImageId
     pending: Pending
@@ -818,6 +819,7 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
     let tab1_st = if s.settings_tab == 1u8 { tab_on } else { tab_off }
     let tab2_st = if s.settings_tab == 2u8 { tab_on } else { tab_off }
     let tab3_st = if s.settings_tab == 3u8 { tab_on } else { tab_off }
+    let tab4_st = if s.settings_tab == 4u8 { tab_on } else { tab_off }
     let npins = pinned_count(s.apps)
     let pins_q = s.pins_field.text().trim().ascii_lower_str()
     let anim_txt = "${st.anim_ms} ms"
@@ -848,6 +850,7 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
             v.button_styled("tab_behavior", "Behavior", tab1_st, Msg.SetTab(1u64))
             v.button_styled("tab_placements", "Placements", tab2_st, Msg.SetTab(2u64))
             v.button_styled("tab_pins", "Pinned Applications", tab3_st, Msg.SetTab(3u64))
+            v.button_styled("tab_about", "About", tab4_st, Msg.SetTab(4u64))
         }
         v.scroll("body", ui.Box { w: .Fill, h: .Fill, gap: 14.0 }) { mut v =>
             if s.settings_tab == 0u8 {
@@ -926,22 +929,6 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
                         ui.kit.switch(mut v, "sw_autostart", "Start BloodDock at login", s.autostart, Msg.ToggleAutostart, .Dark)
                         v.text("workspace_h", "Pinned apps always stay visible. Workspace filtering applies to running apps and windows.", hint_st)
                     }
-                    v.col("updates_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 8.0 }) { mut v =>
-                        v.text("updates_t", "Updates", sec_st)
-                        v.row("current_version_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.col("ver_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Current version", label_st) }
-                            v.text("ver_val", APP_VERSION, label_st)
-                        }
-                        v.text("update_status", s.update_status, hint_st)
-                        v.row("update_actions", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                            v.button_styled("check_updates", "Check for updates", reset_st, Msg.CheckUpdates)
-                            if s.update_available && !s.update_installed {
-                                v.button_styled("install_update", "Install update", done_st, Msg.InstallUpdate)
-                            }
-                        }
-                        ui.kit.switch(mut v, "sw_update_auto", "Check for updates on startup", st.update_auto_check, Msg.ToggleAutoUpdateCheck, .Dark)
-                        v.text("updates_h", "Updates come from GitHub Releases and are checksum-verified before installing.", hint_st)
-                    }
                 }
             } else if s.settings_tab == 2u8 {
                 v.col("placement", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 8.0 }) { mut v =>
@@ -961,7 +948,7 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
                     }
                     v.text("placement_h", "Start / Center / End aligns along the selected edge. Left and Right docks stack icons vertically.", hint_st)
                 }
-            } else {
+            } else if s.settings_tab == 3u8 {
                 v.col("pins", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 6.0 }) { mut v =>
                     v.text("pins_t", "Pinned applications", sec_st)
                     v.text("pins_h", "Remove apps you do not need; the last pinned app is always kept so the dock stays recoverable. Running apps you have not pinned still appear on the dock.", hint_st)
@@ -1014,6 +1001,51 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
                                 }
                             }
                         }
+                    }
+                }
+            } else {
+                v.col("about", ui.Box { w: .Fill, h: .Hug, gap: 14.0 }) { mut v =>
+                    v.col("about_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 8.0 }) { mut v =>
+                        v.text("about_t", "About BloodDock", sec_st)
+                        v.text("about_tag", "Sleek application dock built in Blood", label_st)
+                        v.text("about_desc", "Pinned and running apps, all-window live previews, attention badges, themes, and dock styles on Linux and Windows 11.", hint_st)
+                        v.row("about_ver_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                            v.col("about_ver_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Version", label_st) }
+                            v.text("about_ver_val", APP_VERSION, label_st)
+                        }
+                        v.row("about_platform_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                            v.col("about_platform_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Platform", label_st) }
+                            v.text("about_platform_val", s.platform_label, label_st)
+                        }
+                        v.row("about_toolkit_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                            v.col("about_toolkit_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Built with", label_st) }
+                            v.text("about_toolkit_val", "Blood + vendored ui toolkit", label_st)
+                        }
+                        v.row("about_lic_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                            v.col("about_lic_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "License", label_st) }
+                            v.text("about_lic_val", "MIT", label_st)
+                        }
+                        v.row("about_repo_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                            v.col("about_repo_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Project", label_st) }
+                            v.text("about_repo_val", "github.com/disc0nct/BloodDock", label_st)
+                        }
+                        v.text("about_changelog", "Release notes and changelog are published with each GitHub release; CHANGELOG.md ships beside the app.", hint_st)
+                    }
+                    v.col("updates_card", ui.Box { w: .Fill, h: .Hug, style: card_st, gap: 8.0 }) { mut v =>
+                        v.text("updates_t", "Updates", sec_st)
+                        v.row("current_version_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                            v.col("ver_lab", ui.Box { w: .Fixed { pt: 150.0 }, h: .Hug }) { mut v => v.text("t", "Current version", label_st) }
+                            v.text("ver_val", APP_VERSION, label_st)
+                        }
+                        v.text("update_status", s.update_status, hint_st)
+                        v.row("update_actions", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                            v.button_styled("check_updates", "Check for updates", reset_st, Msg.CheckUpdates)
+                            if s.update_available && !s.update_installed {
+                                v.button_styled("install_update", "Install update", done_st, Msg.InstallUpdate)
+                            }
+                        }
+                        ui.kit.switch(mut v, "sw_update_auto", "Check for updates on startup", st.update_auto_check, Msg.ToggleAutoUpdateCheck, .Dark)
+                        v.text("updates_h", "Updates come from GitHub Releases and are checksum-verified before installing.", hint_st)
                     }
                 }
             }
@@ -1261,7 +1293,7 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.autostart_dirty = true
             s.settings_dirty = true
         }
-        Msg.SetTab(i) => { s.settings_tab = if i > 3u64 { 0u8 } else { i.to_u8() } }
+        Msg.SetTab(i) => { s.settings_tab = if i > 4u64 { 0u8 } else { i.to_u8() } }
         Msg.Hover(i, pos) => {
             if !s.settings_open && s.menu_app < 0i64 {
                 s.hover_pos = pos
@@ -1868,6 +1900,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
         }
         let sfile = settings_file()
         let settings_val = load_settings_file(sfile)
+        let platform_label = if X11Dock.bd_platform() == 2i32 {
+            "Windows 11 - Win32 / D3D12 / DirectComposition"
+        } else {
+            "Linux - X11 / WGPU (XWayland supported)"
+        }
         let s = State {
             available: load_available_apps(pinned_stems(apps))
             settings: settings_val
@@ -1876,6 +1913,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             settings_dirty: false
             settings_icon_done: false
             settings_tab: 0u8
+            platform_label: platform_label
             logo_rgba: load_logo_rgba()
             logo_img: ui.ImageId.none()
             apps: apps

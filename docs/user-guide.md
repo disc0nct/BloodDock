@@ -88,11 +88,6 @@ Auto-hide and intelligent auto-hide are mutually exclusive. Enabling one disable
 - **Workspace & startup**
   - **Show only the current workspace's running apps** — filters running-only apps and indicators to the active EWMH desktop on Linux or current virtual desktop (`IVirtualDesktopManager`) on Windows; sticky windows and pinned apps remain
   - **Start BloodDock at login** — create or remove an XDG autostart entry on Linux or a Startup `BloodDock.lnk` shortcut on Windows (removes legacy `BloodDock.cmd`)
-- **Updates**
-  - **Current version** — displays the running BloodDock version
-  - **Check for updates** — asks GitHub Releases for the latest release in the background
-  - **Install update** — appears when a newer release is available; on Linux it downloads the matching `.deb` or `.rpm` and `SHA256SUMS`, verifies the checksum, installs via `pkexec`, and restarts BloodDock; on Windows it downloads the portable ZIP and `SHA256SUMS`, verifies the checksum, replaces the install after BloodDock exits, and relaunches it
-  - **Check for updates on startup** — automatically checks once when BloodDock starts (default on)
 
 ### Placements
 
@@ -110,6 +105,15 @@ Left and Right docks stack icons vertically; Bottom and Top docks lay icons hori
 - Add any discovered launchable application (Start Menu shortcuts and packaged UWP/Microsoft Store apps on Windows)
 
 The last pinned app is always kept so the dock remains recoverable. Pinned order is saved to `apps.conf`.
+
+### About
+
+- **App information** — BloodDock name, tagline, description, version, active platform/backend, toolkit, license (MIT), and project repository
+- **Updates card** — moved here from Behavior:
+  - **Current version** — displays the running BloodDock version
+  - **Check for updates** — asks GitHub Releases for the latest release in the background
+  - **Install update** — appears when a newer release is available; on Linux it downloads the matching `.deb` or `.rpm` and `SHA256SUMS`, verifies the checksum, installs via `pkexec`, and restarts BloodDock; on Windows it downloads the portable ZIP and `SHA256SUMS`, verifies the checksum, replaces the install after BloodDock exits, and relaunches it
+  - **Check for updates on startup** — automatically checks once when BloodDock starts (default on)
 
 ### Reset to defaults
 
@@ -154,7 +158,7 @@ The **Start BloodDock at login** switch writes an XDG desktop entry to `$XDG_CON
 
 ## Updater
 
-The **Updates** card in Preferences → Behavior checks the latest GitHub release in the background. The status line reports checking, up to date, update available, download/install progress, or errors. Linux uses `curl` (falling back to `wget`) and verifies/installs through `pkexec`; Windows writes hidden PowerShell helpers under `%APPDATA%\blooddock` and downloads through PowerShell.
+The **Updates** card in Preferences → About checks the latest GitHub release in the background. The status line reports checking, up to date, update available, download/install progress, or errors. Linux uses `curl` (falling back to `wget`) and verifies/installs through `pkexec`; Windows writes hidden PowerShell helpers under `%APPDATA%\blooddock` and downloads through PowerShell.
 
 When an update is available, **Install update** selects the matching asset:
 
