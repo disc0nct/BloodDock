@@ -822,7 +822,7 @@ int bd_window_overlaps(int x, int y, int w, int h) {
                 || bd_has_atom(d, win, a_state, "_NET_WM_STATE_HIDDEN")) {
                 continue;
             }
-            if (a_win != None && current != 0xFFFFFFFFul) {
+            if (g_workspace_only && a_win != None && current != 0xFFFFFFFFul) {
                 unsigned long wd = bd_cardinal_one(d, win, a_win);
                 if (wd != 0xFFFFFFFFul && wd != current) continue;
             }

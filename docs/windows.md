@@ -29,7 +29,7 @@ Or build the portable package:
 powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1
 ```
 
-This produces `dist\BloodDock-1.3.1-windows-x64.zip`. Extract it and run:
+This produces `dist\BloodDock-1.3.2-windows-x64.zip`. Extract it and run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
@@ -72,5 +72,6 @@ When testing on Windows 11, check:
 9. **Check for updates** reaches GitHub and **Install update** downloads, verifies, replaces, and restarts from a matching release ZIP.
 10. With workspace-only filtering enabled, switch virtual desktops: running-only apps and indicators follow the current desktop, while pinned apps stay visible.
 11. Run `install-windows.ps1` from the extracted ZIP: Start Menu shortcut, `%LOCALAPPDATA%\Programs\BloodDock`, and the **BloodDock** entry in Settings → Apps appear; `install-windows.ps1 -Uninstall` removes them along with Startup entries.
+12. Run `powershell -ExecutionPolicy Bypass -File .\tests\windows_smoke.ps1 -Binary .\.windows-build\BloodDock.exe` and confirm `WINDOWS_SMOKE_OK` with rounded region `3,0,1` and duplicate-launch logging.
 
 Share the exact PowerShell output and any error messages when reporting issues so the Windows path can be iterated quickly.

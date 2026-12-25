@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.2] - 2026-12-25
+
+### Fixed
+
+- Linux codebase parity: `vendor/ui/linux/wgpu_linux.c` now reuses the slot texture, view, and bind group when an uploaded image keeps the same dimensions, matching the D3D12 texture-reuse path on Windows instead of allocating a new texture every preview frame.
+- Linux codebase parity: `bd_window_overlaps` in `native/dock_x11.c` now applies desktop filtering only when workspace-only mode is enabled, matching Windows overlap behavior and avoiding hidden smart-hide windows from other workspaces when the filter is off.
+- Shared updater comment and docs now describe the platform-specific helper flow instead of Linux-only `pkexec` wording.
+
+### Added
+
+- Windows live smoke test (`tests/windows_smoke.ps1`): launches `BloodDock.exe` with isolated `%APPDATA%`, verifies dock placement and rounded window region (transparent corner + solid center), checks duplicate-launch logging, and runs in the Windows CI job next to the Linux Xvfb smoke test.
+- Parity gate now also verifies `package.blood` has matching Linux/Windows link blocks, native sources, C23 flags, and shared `bd_*` symbol filter, plus that both live smoke scripts exist and run in CI.
+
 ## [1.3.1] - 2026-12-25
 
 ### Added

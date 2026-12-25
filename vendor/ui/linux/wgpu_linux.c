@@ -57,6 +57,8 @@ typedef struct {
     WGPUTexture     tex;
     WGPUTextureView view;
     WGPUBindGroup   group;
+    uint32_t        w;
+    uint32_t        h;
 } Image;
 
 struct UiGpu {
@@ -600,12 +602,24 @@ uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint
         slot = image_index(image);
         if (slot == UINT32_MAX) return 0;
     }
-    // A new texture every upload: the one a submitted frame still reads is never written.
+    // Reusing the slot texture keeps preview uploads from allocating a new texture each frame.
+    // Queue writes are ordered after previously submitted frames, the same way atlas uploads work.
+    Image *existing = &g->images[slot];
+    if (image != 0 && existing->tex && existing->w == w && existing->h == h) {
+        WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+        dst.texture = existing->tex;
+        WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+        lay.bytesPerRow = w * 4u;
+        lay.rowsPerImage = h;
+        WGPUExtent3D ext = { w, h, 1 };
+        wgpuQueueWriteTexture(g->queue, &dst, rgba, (size_t)w * h * 4u, &lay, &ext);
+        return image;
+    }
     WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
     td.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
     td.size = (WGPUExtent3D){ w, h, 1 };
     td.format = WGPUTextureFormat_RGBA8UnormSrgb;
-    Image im = { .tex = wgpuDeviceCreateTexture(g->device, &td) };
+    Image im = { .tex = wgpuDeviceCreateTexture(g->device, &td), .w = w, .h = h };
     if (!im.tex) return 0;
     WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
     dst.texture = im.tex;

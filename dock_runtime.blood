@@ -37,7 +37,7 @@ pub fn os_is_windows() -> bool needs { std.sys.Env } {
 }
 
 /// Current application version shown by the updater UI.
-pub const APP_VERSION: str = "1.3.1";
+pub const APP_VERSION: str = "1.3.2";
 
 /// File locations for the dock.
 pub struct DockPaths {
@@ -229,7 +229,7 @@ pub fn update_check_result() -> Option<ReleaseInfo> needs { std.sys.Fs, std.sys.
     parse_release_info(json)
 }
 
-/// Writes selected asset URLs and starts detached download/verify/pkexec install.
+/// Writes selected asset URLs and starts the platform's detached download/verify/install helper.
 pub fn update_install_start(package_url: str, sums_url: str, kind: str) -> bool needs { X11Dock, std.sys.Fs, std.sys.Env } {
     let dir = update_dir()
     let _ = std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => return false }

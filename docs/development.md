@@ -58,7 +58,15 @@ env DISPLAY=:99 XDG_CONFIG_HOME=/tmp/blooddock-test ./run.sh
 bash tests/linux_smoke.sh ./BloodDock
 ```
 
-The server build environment runs Blood under QEMU (`-cpu max`) because the host lacks AVX2/BMI2; first-frame shader compilation under lavapipe can take several seconds, so the smoke test waits up to 60 s for dock placement. `.github/workflows/ci.yml` runs parity, `blood check`, `blood test`, `blood lint`, `blood build`, packaging, and the live smoke test on Ubuntu, plus parity, check/test/lint, build, and a Windows GUI-subsystem check on `windows-latest`.
+The server build environment runs Blood under QEMU (`-cpu max`) because the host lacks AVX2/BMI2; first-frame shader compilation under lavapipe can take several seconds, so the smoke test waits up to 60 s for dock placement. The Windows counterpart is `tests/windows_smoke.ps1`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tests\windows_smoke.ps1 -Binary .\.windows-build\BloodDock.exe
+```
+
+It launches BloodDock with an isolated temporary `%APPDATA%`, verifies the dock window is placed and has a rounded window region with a transparent corner and solid center, checks that a second launch exits cleanly and logs `BloodDock is already running.`, then cleans up both processes and the temp config.
+
+`.github/workflows/ci.yml` runs parity, `blood check`, `blood test`, `blood lint`, `blood build`, packaging, and the live smoke test on Ubuntu, plus parity, check/test/lint, build, a Windows GUI-subsystem check, and the live Windows smoke test on `windows-latest`.
 
 ### Platform parity gate
 
@@ -66,10 +74,10 @@ Linux and Windows are co-equal targets. Run the parity gate locally before commi
 
 ```sh
 python tests/check_platform_parity.py
-# expected: PLATFORM_PARITY_OK version=1.3.1 ffi=27 backends=linux+windows ci=linux+windows
+# expected: PLATFORM_PARITY_OK version=1.3.2 ffi=27 backends=linux+windows ci=linux+windows
 ```
 
-It verifies that every `bd_*` FFI hook declared in `pub extern service X11Dock` is defined in both `native/dock_x11.c` and `native/dock_win.c`, that version metadata in `package.blood`, `dock_runtime.blood`, `packaging/`, `docs/windows.md`, `docs/installation.md`, and `CHANGELOG.md` matches, and that CI runs check/test/lint/build/packaging/smoke plus this gate on both Linux and Windows runners. Both CI jobs must pass on the same commit before tagging a release.
+It verifies that every `bd_*` FFI hook declared in `pub extern service X11Dock` is defined in both `native/dock_x11.c` and `native/dock_win.c`, that `package.blood` has matching Linux and Windows link targets with `-std=c23` and the shared `bd_*` symbol filter, that version metadata in `package.blood`, `dock_runtime.blood`, `packaging/`, `docs/windows.md`, `docs/installation.md`, and `CHANGELOG.md` matches, and that CI runs check/test/lint/build/packaging plus both live smoke tests and this gate on Linux and Windows runners. Both CI jobs must pass on the same commit before tagging a release.
 
 Useful checks in the virtual display: placement on all four edges, hide/show animation progress and overshoot, auto-hide delay and trigger widths, vertical action strip width (`144 px` when open), workspace filtering across EWMH desktops, dock-size/auto-fit geometry, Preferences live preview, hover-preview dwell/card placement across all four edges, and updater check/download flow against a local fixture server with a fake `pkexec` in `PATH`.
 

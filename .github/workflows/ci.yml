@@ -136,6 +136,13 @@ jobs:
           if ($subsystem -ne 2) { throw "expected Windows GUI subsystem (2), got $subsystem" }
           Write-Host "Windows GUI subsystem verified: $subsystem"
 
+      - name: Run Windows live smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\windows_smoke.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload Windows ZIP
         if: always()
         uses: actions/upload-artifact@v4

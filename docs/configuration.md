@@ -8,7 +8,7 @@ $XDG_CONFIG_HOME/blooddock/    (default: ~/.config/blooddock/; Windows: %APPDATA
 └── settings.conf              dock preferences
 ```
 
-The autostart entry lives under `$XDG_CONFIG_HOME/autostart/blooddock.desktop`.
+On Linux the autostart entry lives under `$XDG_CONFIG_HOME/autostart/blooddock.desktop`; on Windows it is `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\BloodDock.lnk`.
 
 ## apps.conf
 

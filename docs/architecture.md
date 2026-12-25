@@ -15,7 +15,7 @@ BloodDock is a single Blood application compiled to a native Linux executable wi
 | `native/dock_x11.c` | Native Linux X11/EWMH helper linked into the Blood binary, with safe stubs for Windows-only hooks |
 | `native/dock_win.c` | Native Windows Win32 helper (dock window, snapshots, Start Menu/UWP apps and icons, virtual-desktop filtering, launch, Startup `.lnk`, premultiplied updater workers, preview capture) |
 | `package.blood`, `workspace.blood`, `package.lock`, `blood-lint.json` | Blood package/workspace metadata, FFI link configuration, and lint allowlist |
-| `tests/` | Linux Xvfb/xfwm4/lavapipe live smoke script and Python inspector, plus the Linux/Windows FFI/version/CI parity gate |
+| `tests/` | Linux Xvfb/xfwm4/lavapipe live smoke script and Python inspector, Windows live smoke script, plus the Linux/Windows FFI/link/version/CI parity gate |
 | `.github/workflows/ci.yml` | Linux build/package/smoke CI and Windows check/test/build/subsystem CI |
 | `vendor/` | Vendored Blood UI workspace packages (`ui`, `ui.app`, `ui.tokens`, etc.) |
 | `packaging/` | Debian/RPM build script, wrapper, desktop entry, AppStream metainfo, RPM spec, Windows PowerShell build/install scripts |
@@ -109,7 +109,7 @@ The preview presentation fields (visible flag, app/target window, title/placehol
 
 `Preview` is declared conditionally as a `FloatingPanel` with `NoKey` focus and `ignores_mouse`, hidden until ready. The post-turn loop calls `refresh_preview` on first show and every 33 ms (~30 fps) thereafter, updates the uploaded 296×166 thumbnail image through `replace_image` on the same image slot, and calls native `bd_place_preview` to move, shape, raise, and make the card click-through without stealing focus. Minimized/hidden windows show placeholder text instead of a stale frame; closed pinned apps are excluded by `preview_eligible`, while a running app without an open window shows a background/no-window placeholder.
 
-On Windows the vendored D3D12 host reuses the uploaded texture when dimensions match and keeps a persistent upload staging buffer (`image_stage`) instead of allocating a new staging buffer and texture every preview frame.
+On Windows the vendored D3D12 host reuses the uploaded texture when dimensions match and keeps a persistent upload staging buffer (`image_stage`) instead of allocating a new staging buffer and texture every preview frame. On Linux the vendored WGPU host mirrors that behavior: `ui_gpu_upload_image` writes into the existing slot texture through the ordered queue when dimensions match, reusing the texture, view, and bind group instead of creating a new texture per preview frame.
 
 Native capture functions:
 
@@ -164,7 +164,7 @@ Key functions:
 - `bd_place_preview`, `bd_preview_title`, `bd_preview_capture` — borderless hover-preview placement/click-through, UTF-8 window title lookup, and live window-drawable thumbnail capture
 - `bd_query` — snapshots `_NET_ACTIVE_WINDOW` and `_NET_CLIENT_LIST` (with ICCCM fallback), ignoring docks/desktops/toolbars/popups/skip-taskbar windows and outputting `A <active>` plus `W <window> <class>` lines
 - `bd_set_workspace_only` — toggles desktop filtering; when enabled, `bd_query` compares each window's `_NET_WM_DESKTOP` against `_NET_CURRENT_DESKTOP`, keeping sticky (`0xFFFFFFFF`) and unknown-desktop windows
-- `bd_window_overlaps` — checks whether any visible normal window on the current workspace overlaps a given root rectangle, accounting for `_NET_FRAME_EXTENTS`; used by intelligent auto-hide
+- `bd_window_overlaps` — checks whether any visible normal window overlaps a given root rectangle, accounting for `_NET_FRAME_EXTENTS`; workspace filtering applies only when `bd_set_workspace_only` is enabled, matching Windows; used by intelligent auto-hide
 - `bd_watch_pointer`, `bd_pointer_inside` — X11 pointer enter/leave watch and pointer/keep-zone queries
 - `bd_focus`, `bd_minimize`, `bd_close` — EWMH/ICCCM window actions
 - `bd_query_procs` — `/proc` fallback used on Wayland/XWayland when workspace filtering is off

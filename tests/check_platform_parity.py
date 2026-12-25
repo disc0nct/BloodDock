@@ -95,11 +95,12 @@ def check_versions(errors):
 
 
 def check_ci(errors):
-    workflow = read(".github/workflows/ci.yml")
+    workflow = read(".github/workflows/ci.yml").replace("\\", "/")
     checks = [
         ("ubuntu-latest runner", workflow.count("ubuntu-latest") >= 1),
         ("windows-latest runner", workflow.count("windows-latest") >= 1),
         ("Linux smoke test", "tests/linux_smoke.sh" in workflow),
+        ("Windows smoke test", "tests/windows_smoke.ps1" in workflow),
         ("Linux package build", "build-packages.sh" in workflow),
         ("Windows package build", "build-windows.ps1" in workflow),
         ("blood check on both platforms", len(re.findall(r"blood check blooddock\.main", workflow)) >= 2),
@@ -110,6 +111,23 @@ def check_ci(errors):
     for label, ok in checks:
         if not ok:
             errors.append(f".github/workflows/ci.yml: missing {label}")
+
+    for rel in ("tests/linux_smoke.sh", "tests/windows_smoke.ps1"):
+        if not (ROOT / rel).exists():
+            errors.append(f"{rel}: smoke test script missing")
+
+    package = read("package.blood")
+    link_checks = [
+        ("linux Link block", "linux: Link {" in package),
+        ("windows Link block", "windows: Link {" in package),
+        ("Linux native backend source", 'c_sources: ["native/dock_x11.c"]' in package),
+        ("Windows native backend source", 'c_sources: ["native/dock_win.c"]' in package),
+        ("shared bd_* FFI symbol filter", 'symbols: ["bd_*"]' in package),
+        ("C23 flags on both link targets", package.count('"-std=c23"') >= 2),
+    ]
+    for label, ok in link_checks:
+        if not ok:
+            errors.append(f"package.blood: missing {label}")
 
 
 def main():

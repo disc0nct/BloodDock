@@ -1,5 +1,5 @@
 Name:           blooddock
-Version:        1.3.1
+Version:        1.3.2
 Release:        1
 Summary:        Sleek application dock built in Blood
 License:        MIT
@@ -71,6 +71,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
+* Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.3.2-1
+- Sync Linux and Windows code paths: WGPU image reuse, overlap workspace filtering, Windows live smoke, and stricter parity checks.
+
 * Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.3.1-1
 - Add Linux/Windows parity guard, synchronized version metadata checks, and CI parity steps on both runners.
 
