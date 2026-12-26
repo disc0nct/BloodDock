@@ -47,6 +47,7 @@ enum Msg {
     SetAccent(u64)
     SetOpacity(f32)
     SetIndicatorStyle(u64)
+    SetIndicatorColorMode(u64)
     ToggleSeparator
     TogglePreviews
     SetPreviewDelay(f32)
@@ -458,76 +459,155 @@ fn draw_icon_art(s: State, i: u64, sz: f32, mut v: ui.View<Msg>) {
     }
 }
 
-@derive(Copy)
-struct DotStyles {
-    active: ui.StyleId
-    active_halo: ui.StyleId
-    running: ui.StyleId
-    running_halo: ui.StyleId
-    none: ui.StyleId
-    fx: ui.StyleId
-    pill_active: ui.StyleId
-    pill_active_halo: ui.StyleId
-    pill_running: ui.StyleId
-    pill_running_halo: ui.StyleId
+fn paint_diamond(mut c: ui.canvas.Ctx, cx: f32, cy: f32, rx: f32, ry: f32, ink: ui.Color) {
+    let top = ui.canvas.Pt.new(cx, cy - ry)
+    let right = ui.canvas.Pt.new(cx + rx, cy)
+    let bottom = ui.canvas.Pt.new(cx, cy + ry)
+    let left = ui.canvas.Pt.new(cx - rx, cy)
+    c.tri_solid(top, right, bottom, ink, 0u32)
+    c.tri_solid(top, bottom, left, ink, 0u32)
 }
 
-fn draw_indicator(s: State, i: u64, dots: DotStyles, mut v: ui.View<Msg>) {
-    let show = s.settings.show_indicators
+fn draw_indicator(s: State, i: u64, mut v: ui.View<Msg>) {
     let vertical = s.fit.vertical()
-    let pills = s.settings.indicator_style == 1u8
-    if show && s.apps[i].active {
-        if pills {
-            let cw = if vertical { 8.0 } else { 18.0 }
-            let ch = if vertical { 18.0 } else { 8.0 }
-            let bw = if vertical { 4.0 } else { 14.0 }
-            let bh = if vertical { 14.0 } else { 4.0 }
-            v.stack("pill_glow", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: dots.fx }) { mut v =>
+    let shape = s.settings.indicator_style
+    let active = s.settings.show_indicators && s.apps[i].active
+    let running = s.settings.show_indicators && !s.apps[i].active
+        && (s.apps[i].windows.len() > 0u64 || s.apps[i].proc_running)
+    let active_c = s.settings.indicator_base(s.apps[i].icon_rgb)
+    let running_c = s.settings.indicator_running(s.apps[i].icon_rgb)
+    let off_c = ui.Color.srgb(255, 255, 255, 0.16)
+    let fx = v.style(ui.Style {
+        fade_enter: true
+        fade_exit: true
+        enter_dy: 3.0
+        transition: .Curve(ui.motion.Spring { duration: 0.22, bounce: 0.34 })
+    })
+    if shape == 1u8 {
+        // Pills: short thick rounded capsules.
+        if active || running {
+            let cw = if active { if vertical { 8.0 } else { 18.0 } } else { if vertical { 8.0 } else { 14.0 } }
+            let ch = if active { if vertical { 18.0 } else { 8.0 } } else { if vertical { 14.0 } else { 8.0 } }
+            let bw = if active { if vertical { 4.0 } else { 14.0 } } else { if vertical { 3.0 } else { 10.0 } }
+            let bh = if active { if vertical { 14.0 } else { 4.0 } } else { if vertical { 10.0 } else { 3.0 } }
+            let col = if active { active_c } else { running_c }
+            let halo_col = if active { ui.Color.with_alpha(active_c, 0.22) } else { ui.Color.with_alpha(running_c, 0.13) }
+            let halo = v.style(ui.Style { bg: .Some(halo_col), radius: if active { 5.0 } else { 4.5 } })
+            let core = v.style(ui.Style { bg: .Some(col), radius: if active { 3.0 } else { 2.5 } })
+            v.stack(if active { "pill_glow" } else { "pill_run" }, ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: fx }) { mut v =>
                 v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.rect("halo", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: dots.pill_active_halo })
+                    v.rect("halo", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: halo })
                 }
                 v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.rect("core", ui.Box { w: .Fixed { pt: bw }, h: .Fixed { pt: bh }, style: dots.pill_active })
+                    v.rect("core", ui.Box { w: .Fixed { pt: bw }, h: .Fixed { pt: bh }, style: core })
                 }
             }
         } else {
-            v.stack("dot_glow", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.fx }) { mut v =>
-                v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.rect("halo", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.active_halo })
-                }
-                v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.rect("core", ui.Box { w: .Fixed { pt: 4.5 }, h: .Fixed { pt: 4.5 }, style: dots.active })
+            let pad = v.style(ui.Style { bg: .Some(off_c), radius: 1.5 })
+            let cw = if vertical { 2.0 } else { 6.0 }
+            let ch = if vertical { 6.0 } else { 2.0 }
+            v.stack("pill_off", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: fx }) { mut v =>
+                v.col("pad_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("pad", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: pad })
                 }
             }
         }
-    } else if show && (s.apps[i].windows.len() > 0u64 || s.apps[i].proc_running) {
-        if pills {
-            let cw = if vertical { 8.0 } else { 14.0 }
-            let ch = if vertical { 14.0 } else { 8.0 }
-            let bw = if vertical { 3.0 } else { 10.0 }
-            let bh = if vertical { 10.0 } else { 3.0 }
-            v.stack("pill_run", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: dots.fx }) { mut v =>
+    } else if shape == 2u8 {
+        // Bars: long thin rounded dashes.
+        if active || running {
+            let cw = if active { if vertical { 8.0 } else { 22.0 } } else { if vertical { 8.0 } else { 16.0 } }
+            let ch = if active { if vertical { 22.0 } else { 8.0 } } else { if vertical { 16.0 } else { 8.0 } }
+            let bw = if active { if vertical { 3.0 } else { 18.0 } } else { if vertical { 2.0 } else { 12.0 } }
+            let bh = if active { if vertical { 18.0 } else { 3.0 } } else { if vertical { 12.0 } else { 2.0 } }
+            let col = if active { active_c } else { running_c }
+            let halo_col = if active { ui.Color.with_alpha(active_c, 0.18) } else { ui.Color.with_alpha(running_c, 0.10) }
+            let halo = v.style(ui.Style { bg: .Some(halo_col), radius: 4.0 })
+            let core = v.style(ui.Style { bg: .Some(col), radius: 1.5 })
+            v.stack(if active { "bar_glow" } else { "bar_run" }, ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: fx }) { mut v =>
                 v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.rect("halo", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: dots.pill_running_halo })
+                    v.rect("halo", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: halo })
                 }
                 v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.rect("core", ui.Box { w: .Fixed { pt: bw }, h: .Fixed { pt: bh }, style: dots.pill_running })
+                    v.rect("core", ui.Box { w: .Fixed { pt: bw }, h: .Fixed { pt: bh }, style: core })
                 }
             }
         } else {
-            v.stack("dot_run", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.fx }) { mut v =>
-                v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.rect("halo", ui.Box { w: .Fixed { pt: 6.5 }, h: .Fixed { pt: 6.5 }, style: dots.running_halo })
-                }
-                v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.rect("core", ui.Box { w: .Fixed { pt: 3.5 }, h: .Fixed { pt: 3.5 }, style: dots.running })
+            let pad = v.style(ui.Style { bg: .Some(off_c), radius: 1.0 })
+            let cw = if vertical { 2.0 } else { 7.0 }
+            let ch = if vertical { 7.0 } else { 2.0 }
+            v.stack("bar_off", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: fx }) { mut v =>
+                v.col("pad_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("pad", ui.Box { w: .Fixed { pt: cw }, h: .Fixed { pt: ch }, style: pad })
                 }
             }
+        }
+    } else if shape == 3u8 {
+        // Rings: hollow circles with a faint tinted center.
+        let sz = if active { 8.0 } else if running { 6.5 } else { 4.0 }
+        let ring_col = if active { active_c } else if running { running_c } else { ui.Color.srgb(255, 255, 255, 0.18) }
+        let border_w = if active { 1.8 } else if running { 1.4 } else { 1.0 }
+        let halo_col = if active { ui.Color.with_alpha(active_c, 0.12) } else if running { ui.Color.with_alpha(running_c, 0.08) } else { ui.Color.clear() }
+        let halo = v.style(ui.Style { bg: .Some(halo_col), corners: .Circle })
+        let ring = v.style(ui.Style { bg: .None, corners: .Circle, border_w: border_w, border: .Some(ring_col) })
+        v.stack(if active { "ring_glow" } else if running { "ring_run" } else { "ring_off" }, ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: fx }) { mut v =>
+            if active || running {
+                v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("halo", ui.Box { w: .Fixed { pt: sz }, h: .Fixed { pt: sz }, style: halo })
+                }
+            }
+            v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.rect("core", ui.Box { w: .Fixed { pt: sz }, h: .Fixed { pt: sz }, style: ring })
+            }
+        }
+    } else if shape == 4u8 {
+        // Squares: compact rounded blocks.
+        let sz = if active { 6.5 } else if running { 5.2 } else { 3.5 }
+        let halo_sz = if active { 8.0 } else if running { 7.0 } else { 0.0 }
+        let rad = if active { 2.2 } else if running { 1.7 } else { 1.2 }
+        let col = if active { active_c } else if running { running_c } else { off_c }
+        let halo_col = if active { ui.Color.with_alpha(active_c, 0.20) } else { ui.Color.with_alpha(running_c, 0.11) }
+        let halo = v.style(ui.Style { bg: .Some(halo_col), radius: 3.0 })
+        let core = v.style(ui.Style { bg: .Some(col), radius: rad })
+        v.stack(if active { "square_glow" } else if running { "square_run" } else { "square_off" }, ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: fx }) { mut v =>
+            if active || running {
+                v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("halo", ui.Box { w: .Fixed { pt: halo_sz }, h: .Fixed { pt: halo_sz }, style: halo })
+                }
+            }
+            v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.rect("core", ui.Box { w: .Fixed { pt: sz }, h: .Fixed { pt: sz }, style: core })
+            }
+        }
+    } else if shape == 5u8 {
+        // Diamonds: filled rotated squares painted on the canvas.
+        let outer: f32 = if active { 8.0 } else if running { 6.5 } else { 3.5 }
+        let inner: f32 = if active { 5.2 } else if running { 4.2 } else { 0.0 }
+        let outer_c = if active { ui.Color.with_alpha(active_c, 0.20) } else if running { ui.Color.with_alpha(running_c, 0.14) } else { ui.Color.clear() }
+        let inner_c = if active { active_c } else if running { running_c } else { off_c }
+        v.stack(if active { "diamond_glow" } else if running { "diamond_run" } else { "diamond_off" }, ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: fx }) { mut v =>
+            v.canvas_static("diamond", ui.Size { w: 8.0, h: 8.0 }, |mut c| {
+                if inner > 0.0 { paint_diamond(mut c, 4.0, 4.0, outer * 0.5, outer * 0.5, outer_c) }
+                let d = if inner > 0.0 { inner } else { outer }
+                paint_diamond(mut c, 4.0, 4.0, d * 0.5, d * 0.5, inner_c)
+            })
         }
     } else {
-        v.stack("dot_off", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dots.fx }) { mut v =>
-            v.col("pad_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                v.rect("pad", ui.Box { w: .Fixed { pt: 3.5 }, h: .Fixed { pt: 3.5 }, style: dots.none })
+        // Dots (and fallback for unknown ids).
+        let is_on = active || running
+        let col = if active { active_c } else if running { running_c } else { off_c }
+        let halo_col = if active { ui.Color.with_alpha(active_c, 0.22) } else if running { ui.Color.with_alpha(running_c, 0.13) } else { ui.Color.clear() }
+        let halo_sz = if active { 8.0 } else if running { 6.5 } else { 0.0 }
+        let core_sz = if active { 4.5 } else if running { 3.5 } else { 3.5 }
+        let halo = v.style(ui.Style { bg: .Some(halo_col), corners: .Circle })
+        let core = v.style(ui.Style { bg: .Some(col), corners: .Circle })
+        v.stack(if active { "dot_glow" } else if running { "dot_run" } else { "dot_off" }, ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: fx }) { mut v =>
+            if is_on {
+                v.col("halo_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.rect("halo", ui.Box { w: .Fixed { pt: halo_sz }, h: .Fixed { pt: halo_sz }, style: halo })
+                }
+            }
+            v.col("core_c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.rect("core", ui.Box { w: .Fixed { pt: core_sz }, h: .Fixed { pt: core_sz }, style: core })
             }
         }
     }
@@ -567,26 +647,6 @@ fn icons_input(s: State, i: u64, mut v: ui.View<Msg>) {
 
 fn draw_icons(s: State, mut v: ui.View<Msg>) {
     let st = s.fit
-    let theme = st.theme_id
-    let accent = s.settings.accent()
-    let run_c = if s.settings.accent_id == 0u8 { dot_running_color(theme) } else { ui.Color.with_alpha(accent, 0.78) }
-    let dots = DotStyles {
-        active: v.style(ui.Style { bg: .Some(accent), corners: .Circle })
-        active_halo: v.style(ui.Style { bg: .Some(ui.Color.with_alpha(accent, 0.22)), corners: .Circle })
-        running: v.style(ui.Style { bg: .Some(run_c), corners: .Circle })
-        running_halo: v.style(ui.Style { bg: .Some(ui.Color.with_alpha(run_c, 0.13)), corners: .Circle })
-        none: v.style(ui.Style { bg: .None, corners: .Circle })
-        fx: v.style(ui.Style {
-            fade_enter: true
-            fade_exit: true
-            enter_dy: 3.0
-            transition: .Curve(ui.motion.Spring { duration: 0.22, bounce: 0.34 })
-        })
-        pill_active: v.style(ui.Style { bg: .Some(accent), radius: 3.0 })
-        pill_active_halo: v.style(ui.Style { bg: .Some(ui.Color.with_alpha(accent, 0.22)), radius: 5.0 })
-        pill_running: v.style(ui.Style { bg: .Some(run_c), radius: 3.0 })
-        pill_running_halo: v.style(ui.Style { bg: .Some(ui.Color.with_alpha(run_c, 0.13)), radius: 5.0 })
-    }
     let sep_st = v.style(ui.Style { bg: .Some(ui.Color.srgb(255, 255, 255, 0.16)), corners: .Capsule })
     let cell_st = v.style(ui.Style {
         transition: .Curve(ui.motion.Spring { duration: 0.32, bounce: 0.36 })
@@ -618,13 +678,13 @@ fn draw_icons(s: State, mut v: ui.View<Msg>) {
                     let k = v.spring("mag", target, ui.motion.INSTANT)
                     if st.position == 3u8 {
                         v.col("gutter", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                            draw_indicator(s, i, dots, mut v)
+                            draw_indicator(s, i, mut v)
                         }
                     }
                     draw_icon_art(s, i, base * k, mut v)
                     if st.position == 2u8 {
                         v.col("gutter", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                            draw_indicator(s, i, dots, mut v)
+                            draw_indicator(s, i, mut v)
                         }
                     }
                 }
@@ -645,7 +705,7 @@ fn draw_icons(s: State, mut v: ui.View<Msg>) {
                     let k = v.spring("mag", target, ui.motion.INSTANT)
                     draw_icon_art(s, i, base * k, mut v)
                     v.col("foot", ui.Box { w: .Fill, h: .Fixed { pt: FOOT_H }, align: .Center, justify: .Center }) { mut v =>
-                        draw_indicator(s, i, dots, mut v)
+                        draw_indicator(s, i, mut v)
                     }
                 }
                 icons_input(s, i, mut v)
@@ -724,9 +784,6 @@ fn dock_bar_style(st: Settings) -> ui.Style {
             radius: radius
             border_w: 1.25
             border: .Some(ui.Color.srgb(255, 255, 255, 0.24))
-            shadow_blur: 18.0
-            shadow_dy: 5.0
-            shadow_alpha: 0.32
         }
     } else if style_id == 2u8 {
         ui.Style {
@@ -794,6 +851,48 @@ fn draw_dock(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+fn draw_preview_indicator(st: Settings, app: DockApp, mut v: ui.View<Msg>) {
+    let vertical = st.vertical()
+    let shape = st.indicator_style
+    let active = app.active
+    let running = app.windows.len() > 0u64 || app.proc_running
+    let base = st.indicator_base(app.icon_rgb)
+    let run_c = st.indicator_running(app.icon_rgb)
+    let off_c = ui.Color.srgb(255, 255, 255, 0.16)
+    let col = if active { base } else if running { run_c } else { off_c }
+    if shape == 1u8 {
+        let w = if active { if vertical { 3.0 } else { 12.0 } } else if running { if vertical { 2.5 } else { 9.0 } } else { if vertical { 2.0 } else { 5.0 } }
+        let h = if active { if vertical { 12.0 } else { 3.0 } } else if running { if vertical { 9.0 } else { 2.5 } } else { if vertical { 5.0 } else { 2.0 } }
+        let stl = v.style(ui.Style { bg: .Some(col), radius: if active { 2.0 } else { 1.5 } })
+        v.rect("mini_pill", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: stl })
+    } else if shape == 2u8 {
+        let w = if active { if vertical { 2.5 } else { 16.0 } } else if running { if vertical { 2.0 } else { 11.0 } } else { if vertical { 2.0 } else { 6.0 } }
+        let h = if active { if vertical { 16.0 } else { 2.5 } } else if running { if vertical { 11.0 } else { 2.0 } } else { if vertical { 6.0 } else { 2.0 } }
+        let stl = v.style(ui.Style { bg: .Some(col), radius: 1.0 })
+        v.rect("mini_bar", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: stl })
+    } else if shape == 3u8 {
+        let sz = if active { 7.0 } else if running { 5.5 } else { 4.0 }
+        let bw = if active { 1.5 } else if running { 1.2 } else { 1.0 }
+        let stl = v.style(ui.Style { bg: .None, corners: .Circle, border_w: bw, border: .Some(col) })
+        v.rect("mini_ring", ui.Box { w: .Fixed { pt: sz }, h: .Fixed { pt: sz }, style: stl })
+    } else if shape == 4u8 {
+        let sz = if active { 6.5 } else if running { 5.2 } else { 3.5 }
+        let rad = if active { 1.8 } else if running { 1.4 } else { 1.0 }
+        let stl = v.style(ui.Style { bg: .Some(col), radius: rad })
+        v.rect("mini_square", ui.Box { w: .Fixed { pt: sz }, h: .Fixed { pt: sz }, style: stl })
+    } else if shape == 5u8 {
+        let sz: f32 = if active { 8.0 } else if running { 6.2 } else { 3.5 }
+        let ink = col
+        v.canvas_static("mini_diamond", ui.Size { w: 8.0, h: 8.0 }, |mut c| {
+            paint_diamond(mut c, 4.0, 4.0, sz * 0.5, sz * 0.5, ink)
+        })
+    } else {
+        let sz = if active { 5.5 } else if running { 4.5 } else { 3.2 }
+        let stl = v.style(ui.Style { bg: .Some(col), corners: .Circle })
+        v.rect("mini_dot", ui.Box { w: .Fixed { pt: sz }, h: .Fixed { pt: sz }, style: stl })
+    }
+}
+
 fn draw_settings_preview_card(s: State, mut v: ui.View<Msg>) {
     let st = s.settings
     let vertical = st.vertical()
@@ -806,14 +905,7 @@ fn draw_settings_preview_card(s: State, mut v: ui.View<Msg>) {
     })
     let cap_st = v.style(ui.Style { font: ui.Font.sized(10.0, ui.FACE_SEMIBOLD), color: .Some(ui.Color.srgb(126, 137, 158, 1.0)) })
     let cap_val_st = v.style(ui.Style { font: ui.Font.sized(10.5, ui.FACE_REGULAR), color: .Some(ui.Color.srgb(154, 165, 186, 1.0)) })
-    let accent = st.accent()
-    let run_c = if st.accent_id == 0u8 { dot_running_color(st.theme_id) } else { ui.Color.with_alpha(accent, 0.78) }
     let sep_st = v.style(ui.Style { bg: .Some(ui.Color.srgb(255, 255, 255, 0.16)), corners: .Capsule })
-    let dot_on = v.style(ui.Style { bg: .Some(accent), corners: .Circle })
-    let dot_run = v.style(ui.Style { bg: .Some(run_c), corners: .Circle })
-    let dot_off = v.style(ui.Style { bg: .Some(ui.Color.srgb(255, 255, 255, 0.16)), corners: .Circle })
-    let pill_on = v.style(ui.Style { bg: .Some(accent), radius: 2.0 })
-    let pill_run = v.style(ui.Style { bg: .Some(run_c), radius: 2.0 })
     let tile_n = if s.apps.len() < 4u64 { s.apps.len() } else { 4u64 }
     let pinned_n = pinned_count(s.apps)
     let split_at = if pinned_n > 0u64 && pinned_n < tile_n { pinned_n } else { 0u64 }
@@ -833,7 +925,8 @@ fn draw_settings_preview_card(s: State, mut v: ui.View<Msg>) {
     let stage_h = if vertical {
         if tile_n == 0u64 { 132.0 } else { std.num.max<f32>(132.0, std.num.min<f32>(260.0, stack_h)) }
     } else {
-        std.num.max<f32>(72.0, active_tile + 18.0)
+        let pad_y = 6.0 + extra_pad
+        if tile_n == 0u64 { 82.0 } else { std.num.max<f32>(82.0, active_tile + 1.0 + 8.0 + pad_y * 2.0) }
     }
     let zoom_k: i64 = -1i64
     for k in 0..tile_n {
@@ -860,13 +953,6 @@ fn draw_settings_preview_card(s: State, mut v: ui.View<Msg>) {
                         let tile_rad = std.num.max<f32>(6.0, tile_sz * 0.23)
                         let tile_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(TINTS[app.tint.to_u64()], 1.0)), radius: tile_rad })
                         let ini_st = v.style(ui.Style { font: ui.Font.sized(std.num.max<f32>(10.0, tile_sz * 0.44), ui.FACE_BOLD), color: .Some(ui.Color.srgb(255, 255, 255, 0.97)) })
-                        let act = app.active
-                        let run = app.windows.len() > 0u64 || app.proc_running
-                        let pill_len = std.num.max<f32>(8.0, tile_sz * 0.5)
-                        let run_pill = std.num.max<f32>(6.0, tile_sz * 0.38)
-                        let dot_sz = std.num.max<f32>(4.0, tile_sz * 0.19)
-                        let run_dot = std.num.max<f32>(3.5, dot_sz * 0.78)
-                        let off_dot = std.num.max<f32>(3.0, dot_sz * 0.66)
                         v.row_at("mini_app", k, ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center, justify: .Center }) { mut v =>
                             if !app.settings_icon.is_none() {
                                 v.image("mini_glyph", ui.Size { w: tile_sz, h: tile_sz }, app.settings_icon)
@@ -876,22 +962,8 @@ fn draw_settings_preview_card(s: State, mut v: ui.View<Msg>) {
                                 }
                             }
                             if st.show_indicators {
-                                v.col("mini_ind", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: tile_sz }, align: .Center, justify: .Center }) { mut v =>
-                                    if act {
-                                        if st.indicator_style == 1u8 {
-                                            v.rect("ind_p", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: pill_len }, style: pill_on })
-                                        } else {
-                                            v.rect("ind_d", ui.Box { w: .Fixed { pt: dot_sz }, h: .Fixed { pt: dot_sz }, style: dot_on })
-                                        }
-                                    } else if run {
-                                        if st.indicator_style == 1u8 {
-                                            v.rect("ind_pr", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: run_pill }, style: pill_run })
-                                        } else {
-                                            v.rect("ind_dr", ui.Box { w: .Fixed { pt: run_dot }, h: .Fixed { pt: run_dot }, style: dot_run })
-                                        }
-                                    } else {
-                                        v.rect("ind_off", ui.Box { w: .Fixed { pt: off_dot }, h: .Fixed { pt: off_dot }, style: dot_off })
-                                    }
+                                v.col("mini_ind", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: tile_sz }, align: .Center, justify: .Center }) { mut v =>
+                                    draw_preview_indicator(st, app, mut v)
                                 }
                             }
                         }
@@ -908,13 +980,6 @@ fn draw_settings_preview_card(s: State, mut v: ui.View<Msg>) {
                         let tile_rad = std.num.max<f32>(6.0, tile_sz * 0.23)
                         let tile_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(TINTS[app.tint.to_u64()], 1.0)), radius: tile_rad })
                         let ini_st = v.style(ui.Style { font: ui.Font.sized(std.num.max<f32>(10.0, tile_sz * 0.44), ui.FACE_BOLD), color: .Some(ui.Color.srgb(255, 255, 255, 0.97)) })
-                        let act = app.active
-                        let run = app.windows.len() > 0u64 || app.proc_running
-                        let pill_len = std.num.max<f32>(8.0, tile_sz * 0.5)
-                        let run_pill = std.num.max<f32>(6.0, tile_sz * 0.38)
-                        let dot_sz = std.num.max<f32>(4.0, tile_sz * 0.19)
-                        let run_dot = std.num.max<f32>(3.5, dot_sz * 0.78)
-                        let off_dot = std.num.max<f32>(3.0, dot_sz * 0.66)
                         v.col_at("mini_app", k, ui.Box { w: .Hug, h: .Hug, gap: 1.0, align: .Center, justify: .Center }) { mut v =>
                             if !app.settings_icon.is_none() {
                                 v.image("mini_glyph", ui.Size { w: tile_sz, h: tile_sz }, app.settings_icon)
@@ -924,22 +989,8 @@ fn draw_settings_preview_card(s: State, mut v: ui.View<Msg>) {
                                 }
                             }
                             if st.show_indicators {
-                                v.row("mini_ind", ui.Box { w: .Fixed { pt: tile_sz }, h: .Fixed { pt: 6.0 }, align: .Center, justify: .Center }) { mut v =>
-                                    if act {
-                                        if st.indicator_style == 1u8 {
-                                            v.rect("ind_p", ui.Box { w: .Fixed { pt: pill_len }, h: .Fixed { pt: 3.0 }, style: pill_on })
-                                        } else {
-                                            v.rect("ind_d", ui.Box { w: .Fixed { pt: dot_sz }, h: .Fixed { pt: dot_sz }, style: dot_on })
-                                        }
-                                    } else if run {
-                                        if st.indicator_style == 1u8 {
-                                            v.rect("ind_pr", ui.Box { w: .Fixed { pt: run_pill }, h: .Fixed { pt: 3.0 }, style: pill_run })
-                                        } else {
-                                            v.rect("ind_dr", ui.Box { w: .Fixed { pt: run_dot }, h: .Fixed { pt: run_dot }, style: dot_run })
-                                        }
-                                    } else {
-                                        v.rect("ind_off", ui.Box { w: .Fixed { pt: off_dot }, h: .Fixed { pt: off_dot }, style: dot_off })
-                                    }
+                                v.row("mini_ind", ui.Box { w: .Fixed { pt: tile_sz }, h: .Fixed { pt: 8.0 }, align: .Center, justify: .Center }) { mut v =>
+                                    draw_preview_indicator(st, app, mut v)
                                 }
                             }
                         }
@@ -1125,7 +1176,7 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
                 }
                 v.space()
                 v.text("side_save", "Changes save automatically.", nav_sub_st)
-                v.text("side_ver", "v${APP_VERSION} · 7 new settings", nav_sub_st)
+                v.text("side_ver", "v${APP_VERSION} · Customizable", nav_sub_st)
             }
             v.rect("side_div", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: divider })
             v.col("content", ui.Box { w: .Fill, h: .Fill, gap: 10.0, pad: ui.Insets { left: 16.0, top: 14.0, right: 16.0, bottom: 12.0 } }) { mut v =>
@@ -1154,8 +1205,9 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
                                 settings_slider_row(mut v, "zoom_row", "Magnification", st.zoom_pct.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 60.0, step: 5.0, width: 360.0 }, "${st.zoom_pct}%", label_st, val_st, |x| Msg.SetZoom(x))
                                 settings_slider_row(mut v, "spacing_row", "Icon spacing", st.spacing.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 6.0, step: 1.0, width: 360.0 }, "${st.spacing} px", label_st, val_st, |x| Msg.SetSpacing(x))
                                 settings_slider_row(mut v, "dock_size_row", "Dock padding", st.dock_size.to_f32(), ui.kit.SliderSpec { min: 0.0, max: 24.0, step: 2.0, width: 360.0 }, "${st.dock_size} px", label_st, val_st, |x| Msg.SetDockSize(x))
-                                settings_switch_row(mut v, "sw_indicators", "Show running indicators", "Glowing dots or pills mark running and active apps; attention badges stay.", st.show_indicators, Msg.ToggleIndicators, hint_st)
-                                settings_segments_row(mut v, "indicator_row", "Indicator style", ["Dots", "Pills"], st.indicator_style.to_u64(), 170.0, label_st, |i| Msg.SetIndicatorStyle(i))
+                                settings_switch_row(mut v, "sw_indicators", "Show running indicators", "Colored shapes mark running and active apps; attention badges stay.", st.show_indicators, Msg.ToggleIndicators, hint_st)
+                                settings_segments_row(mut v, "indicator_row", "Indicator style", ["Dots", "Pills", "Bars", "Rings", "Squares", "Diamond"], st.indicator_style.to_u64(), 400.0, label_st, |i| Msg.SetIndicatorStyle(i))
+                                settings_segments_row(mut v, "indicator_color_row", "Indicator color", ["Accent", "App icon"], st.indicator_color_mode.to_u64(), 220.0, label_st, |i| Msg.SetIndicatorColorMode(i))
                                 settings_switch_row(mut v, "sw_separator", "Show pinned / running separator", "Thin hairline between pinned apps and running-only apps.", st.show_separator, Msg.ToggleSeparator, hint_st)
                                 settings_switch_row(mut v, "sw_autoadjust", "Auto-adjust size to fit the screen edge", "Shrinks spacing, then icons, instead of overflowing the edge.", st.auto_adjust, Msg.ToggleAutoAdjust, hint_st)
                             }
@@ -1346,9 +1398,6 @@ fn draw_preview(s: State, mut v: ui.View<Msg>) {
         pad: ui.Insets.all(12.0)
         clip_children: true
         opacity: s.preview.alpha
-        shadow_blur: 22.0
-        shadow_dy: 8.0
-        shadow_alpha: 0.38
     })
     let tile_st = v.style(ui.Style {
         bg: .Some(ui.Color.srgb(255, 255, 255, 0.055))
@@ -1365,11 +1414,11 @@ fn draw_preview(s: State, mut v: ui.View<Msg>) {
         border: .Some(ui.Color.srgb(255, 255, 255, 0.08))
     })
     let name_st = v.style(ui.Style {
-        font: ui.Font.sized(13.5, ui.FACE_SEMIBOLD)
+        font: ui.Font.aligned(13.5, ui.FACE_SEMIBOLD, .Center)
         color: .Some(ui.Color.srgb(248, 250, 252, 1.0))
     })
     let count_st = v.style(ui.Style {
-        font: ui.Font.sized(11.0, ui.FACE_REGULAR)
+        font: ui.Font.aligned(11.0, ui.FACE_REGULAR, .Center)
         color: .Some(ui.Color.srgb(160, 170, 190, 1.0))
     })
     let title_st = v.style(ui.Style {
@@ -1555,7 +1604,8 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         Msg.SetStyle(i) => { s.settings.style_id = i.to_u8(); s.settings = s.settings.clamped(); s.settings_dirty = true }
         Msg.SetAccent(i) => { s.settings.accent_id = i.to_u8(); s.settings = s.settings.clamped(); s.settings_dirty = true }
         Msg.SetOpacity(v) => { s.settings.opacity_pct = px_u64(v); s.settings = s.settings.clamped(); s.settings_dirty = true }
-        Msg.SetIndicatorStyle(i) => { s.settings.indicator_style = if i > 1u64 { 1u8 } else { i.to_u8() }; s.settings_dirty = true }
+        Msg.SetIndicatorStyle(i) => { s.settings.indicator_style = if i > 5u64 { 5u8 } else { i.to_u8() }; s.settings_dirty = true }
+        Msg.SetIndicatorColorMode(i) => { s.settings.indicator_color_mode = if i > 1u64 { 1u8 } else { i.to_u8() }; s.settings_dirty = true }
         Msg.ToggleSeparator => { s.settings.show_separator = !s.settings.show_separator; s.settings_dirty = true }
         Msg.TogglePreviews => { s.settings.show_previews = !s.settings.show_previews; s.settings_dirty = true }
         Msg.SetPreviewDelay(v) => { s.settings.preview_delay_ms = px_u64(v); s.settings = s.settings.clamped(); s.settings_dirty = true }

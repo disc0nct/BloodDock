@@ -30,7 +30,7 @@ Running-only applications resolve their own icons instead of showing a placehold
 Rest the pointer on a running or open dock icon for the configured **Preview delay** (350 ms by default; **Preferences → Previews** can set 0–1200 ms or turn previews off) and a rounded preview card floats above a bottom/top dock or beside a left/right dock. Closed pinned apps do not show a preview card. The card shows:
 
 - every open window of the app at once as a live thumbnail tile in a grid, with no paging arrows; a single window uses one large tile, and multi-window apps grow columns and rows so all windows stay visible
-- the app name and window count
+- the app name and window count, centered in the preview header
 - each tile's window title under its thumbnail
 - a **Minimized** badge on tiles that are currently minimized or hidden and are using their latest captured frame
 
@@ -63,9 +63,9 @@ Preferences uses a six-section sidebar: **Appearance**, **Behavior**, **Previews
 
 ### Appearance
 
-- **Live preview** — miniature dock rendered with the current surface, accent, opacity, real app icons, running/active indicators, and icon-size/magnification/spacing scaling
+- **Live preview** — miniature dock rendered with the current surface, accent, opacity, real app icons, selected indicator shape and color mode, and icon-size/magnification/spacing scaling
 - **Theme** — Midnight, Graphite, or Blood
-- **Dock style** — Glass (translucent tinted glass with rim highlight and sheen), Solid (opaque surface with crisp hairline and drop shadow), Outline (dark glass with an accent rim and glow), or Neon (vivid accent-rimmed luminous glass)
+- **Dock style** — Glass (translucent tinted glass with rim highlight and sheen), Solid (opaque surface with crisp hairline and rounded corners), Outline (dark glass with an accent rim and glow), or Neon (vivid accent-rimmed luminous glass)
 - **Accent color** — Auto (theme default), Red, Blue, Green, Amber, Violet, or Rose; applies to active indicators, tints running indicators, and colors Outline/Neon rims
 - **Dock opacity** — 40 to 100 % surface opacity
 - **Corner radius** — 12 to 36 px rounded pill corners
@@ -74,8 +74,9 @@ Preferences uses a six-section sidebar: **Appearance**, **Behavior**, **Previews
 - **Icon spacing** — 0 to 6 px between icons
 - **Dock padding** — 0 to 24 px extra bar padding around icons (horizontal height / vertical width), independent of icon size
 - **Show running indicators** — toggle running indicators; the amber attention badge for windows that request attention stays visible until the app is focused
-- **Indicator style** — Dots or Pills for running/active indicators
-- **Show pinned / running separator** — show or hide the hairline between pinned apps and running-only apps
+- **Indicator style** — Dots, Pills, Bars, Rings, Squares, or Diamond for running/active indicators
+- **Indicator color** — Accent (theme or selected accent) or App icon (samples each app icon's dominant color, such as Spotify green or Firefox orange, with accent fallback for monochrome/missing icons)
+- **Show pinned / running separator** — show or hide the hairline (and its gap) between pinned apps and running-only apps
 - **Auto-adjust size to fit the screen edge** — when enabled (default), tightens icon spacing first, then shrinks effective icon size down to 20 px when the dock would exceed 90% of the available screen edge; restores your configured size when space returns
 
 ### Behavior
@@ -133,7 +134,7 @@ The last pinned app is always kept so the dock remains recoverable. Pinned order
 
 ### Reset to defaults
 
-The **Reset to defaults** button restores default appearance, accent, opacity, indicator style, separator, preview toggle/delay, unpinned-app visibility, placement, motion, auto-hide, workspace, size, and update-check settings, and disables start at login. Pinned applications are kept.
+The **Reset to defaults** button restores default appearance, accent, opacity, indicator style and color mode, separator, preview toggle/delay, unpinned-app visibility, placement, motion, auto-hide, workspace, size, and update-check settings, and disables start at login. Pinned applications are kept.
 
 ## Motion styles
 

@@ -21,8 +21,10 @@ pub struct Settings {
     /// Dock surface opacity percentage: 40..100.
     pub opacity_pct: u64 = 100u64
     pub show_indicators: bool = true
-    /// 0 Dots, 1 Pills.
+    /// 0 Dots, 1 Pills, 2 Bars, 3 Rings, 4 Squares, 5 Diamond.
     pub indicator_style: u8 = 0u8
+    /// 0 Accent, 1 App icon (sample each app's dominant icon color).
+    pub indicator_color_mode: u8 = 0u8
     /// Hairline divider between pinned apps and running-only apps.
     pub show_separator: bool = true
     pub minimize_on_click: bool = true
@@ -86,7 +88,8 @@ pub fn Settings.clamped(s: Settings) -> Settings {
         accent_id: if s.accent_id > 6u8 { 6u8 } else { s.accent_id }
         opacity_pct: clamp_u64(s.opacity_pct, 40u64, 100u64)
         show_indicators: s.show_indicators
-        indicator_style: if s.indicator_style > 1u8 { 1u8 } else { s.indicator_style }
+        indicator_style: if s.indicator_style > 5u8 { 5u8 } else { s.indicator_style }
+        indicator_color_mode: if s.indicator_color_mode > 1u8 { 1u8 } else { s.indicator_color_mode }
         show_separator: s.show_separator
         minimize_on_click: s.minimize_on_click
         auto_hide: if s.smart_hide { false } else { s.auto_hide }
@@ -141,6 +144,8 @@ pub fn parse_settings(text: str) -> Settings {
             s.show_indicators = val == "true" || val == "1"
         } else if key == "indicator_style" {
             s.indicator_style = (parse_dec(val) ?? s.indicator_style.to_u64()).to_u8()
+        } else if key == "indicator_color_mode" {
+            s.indicator_color_mode = (parse_dec(val) ?? s.indicator_color_mode.to_u64()).to_u8()
         } else if key == "show_separator" {
             s.show_separator = val == "true" || val == "1"
         } else if key == "minimize_on_click" {
@@ -199,6 +204,7 @@ pub fn format_settings(s: Settings) -> str {
     out.push("opacity_pct=${c.opacity_pct}\n")
     push_bool(mut out, "show_indicators", c.show_indicators)
     out.push("indicator_style=${c.indicator_style}\n")
+    out.push("indicator_color_mode=${c.indicator_color_mode}\n")
     push_bool(mut out, "show_separator", c.show_separator)
     push_bool(mut out, "minimize_on_click", c.minimize_on_click)
     push_bool(mut out, "auto_hide", c.auto_hide)
@@ -324,7 +330,23 @@ pub fn Settings.opacity_scale(s: Settings) -> f32 {
 }
 
 pub fn indicator_style_name(id: u8) -> str {
-    if id == 1u8 { "Pills" } else { "Dots" }
+    if id == 1u8 {
+        "Pills"
+    } else if id == 2u8 {
+        "Bars"
+    } else if id == 3u8 {
+        "Rings"
+    } else if id == 4u8 {
+        "Squares"
+    } else if id == 5u8 {
+        "Diamond"
+    } else {
+        "Dots"
+    }
+}
+
+pub fn indicator_color_mode_name(id: u8) -> str {
+    if id == 1u8 { "App icon" } else { "Accent" }
 }
 
 pub fn dot_running_color(id: u8) -> ui.Color {
@@ -334,6 +356,41 @@ pub fn dot_running_color(id: u8) -> ui.Color {
         ui.Color.srgb(255, 205, 202, 0.84)
     } else {
         ui.Color.srgb(210, 218, 234, 0.82)
+    }
+}
+
+/// Indicator color sampled from an app icon, with dark brand colors lifted enough to read
+/// clearly against the dock surface.
+pub fn icon_indicator_color(rgb: u32) -> ui.Color {
+    let r = ((rgb >> 16u32) & 255u32).to_f32()
+    let g = ((rgb >> 8u32) & 255u32).to_f32()
+    let b = (rgb & 255u32).to_f32()
+    let mx = std.num.max(r, std.num.max(g, b))
+    let k = if mx > 0.0 && mx < 170.0 { 170.0 / mx } else { 1.0 }
+    let rr = std.num.clamp(r * k, 0.0, 255.0).to_u64().to_u8()
+    let gg = std.num.clamp(g * k, 0.0, 255.0).to_u64().to_u8()
+    let bb = std.num.clamp(b * k, 0.0, 255.0).to_u64().to_u8()
+    ui.Color.srgb(rr, gg, bb, 1.0)
+}
+
+/// Base active-indicator color: the theme/selected accent, or the app's dominant icon color.
+pub fn Settings.indicator_base(s: Settings, icon_rgb: u32) -> ui.Color {
+    if s.indicator_color_mode == 1u8 && icon_rgb != 0u32 {
+        icon_indicator_color(icon_rgb)
+    } else {
+        s.accent()
+    }
+}
+
+/// Running-indicator color: icon tint when icon colors are selected, otherwise the existing
+/// theme running tone or a softer custom accent.
+pub fn Settings.indicator_running(s: Settings, icon_rgb: u32) -> ui.Color {
+    if s.indicator_color_mode == 1u8 && icon_rgb != 0u32 {
+        ui.Color.with_alpha(icon_indicator_color(icon_rgb), 0.80)
+    } else if s.accent_id == 0u8 {
+        dot_running_color(s.theme_id)
+    } else {
+        ui.Color.with_alpha(s.accent(), 0.78)
     }
 }
 

@@ -41,7 +41,8 @@ Run `./install.sh` to expose a source build in the desktop menu and `~/.local/bi
 - autostart desktop-entry generation and enabled-state parsing
 - hover-preview dwell timing, running-app eligibility, all-window grid layout/tile hit-testing, fade ramps, and four-edge card placement/clamping
 - `PreviewState`/`PreviewItem` reset behavior (including the minimized flag), snapshot urgent-flag parsing, and drag-to-reorder target clamping
-- new settings fields, parsing/clamping/round-trip, accent names/colors, opacity scaling, indicator style names, and custom preview delay helpers
+- new settings fields, parsing/clamping/round-trip, accent names/colors, opacity scaling, indicator style/color-mode names, and custom preview delay helpers
+- icon accent extraction (dominant green/orange, mixed dominance, grayscale/transparent/empty fallbacks, dark-color lifting) and accent-vs-icon indicator color selection
 - running icon-theme lookup candidates derived from window classes (dotted, `.desktop`, and `-bin`/`.bin` names)
 
 Keep new pure logic in `dock_settings.blood`, `dock_model.blood`, or `dock_preview.blood` so it can be unit-tested. UI and X11 behavior are validated with a virtual X server:
@@ -76,7 +77,7 @@ Linux and Windows are co-equal targets. Run the parity gate locally before commi
 
 ```sh
 python tests/check_platform_parity.py
-# expected: PLATFORM_PARITY_OK version=1.4.0 ffi=31 backends=linux+windows ci=linux+windows
+# expected: PLATFORM_PARITY_OK version=1.5.0 ffi=31 backends=linux+windows ci=linux+windows
 ```
 
 It verifies that every `bd_*` FFI hook declared in `pub extern service X11Dock` is defined in both `native/dock_x11.c` and `native/dock_win.c`, that `package.blood` has matching Linux and Windows link targets with `-std=c23`, the shared `bd_*` symbol filter, and the Windows icon resource link/files, that version metadata in `package.blood`, `dock_runtime.blood`, `packaging/`, `docs/windows.md`, `docs/installation.md`, and `CHANGELOG.md` matches, and that CI runs check/test/lint/build/packaging plus both live smoke tests and this gate on Linux and Windows runners. Both CI jobs must pass on the same commit before tagging a release.

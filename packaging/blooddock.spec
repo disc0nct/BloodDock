@@ -1,5 +1,5 @@
 Name:           blooddock
-Version:        1.4.0
+Version:        1.5.0
 Release:        1
 Summary:        Sleek application dock built in Blood
 License:        MIT
@@ -72,7 +72,10 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
-* Sat Dec 26 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.4.0-1
+* Sat Dec 26 2026 disc0nct <disc0nect@users.noreply.github.com> - 1.5.0-1
+- Remove clipped rectangular shadows from the Solid dock and hover preview, add automatic app-icon indicator colors and six indicator shapes (Dots/Pills/Bars/Rings/Squares/Diamond), and center hover preview app names.
+
+* Sat Dec 26 2026 disc0nct <disc0nect@users.noreply.github.com> - 1.4.0-1
 - Keep the dock and interactive preview visible while hovering the preview with auto-hide or smart-hide enabled, add minimized-window preview frames, add seven dock customization settings, and redesign Preferences with a sidebar, live dock preview and new Previews tab.
 
 * Fri Dec 25 2026 disc0nct <disc0nct@users.noreply.github.com> - 1.3.9-1

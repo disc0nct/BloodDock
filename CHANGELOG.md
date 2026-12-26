@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.5.0] - 2026-12-26
+
+### Fixed
+
+- **Solid dock and preview shadow artifact:** removed the drop-shadow styles on the Solid dock surface and hover-preview card that filled the whole window, so the shadow was clipped at the window bounds and appeared as a rectangular fringe around rounded corners. Solid keeps its opaque surface, radius and hairline border without the rectangle.
+- **Preview header alignment:** the hover preview card's app name and window count are centered.
+
+### Added
+
+- **App-icon indicator colors:** new `indicator_color_mode` setting (`0` Accent, `1` App icon) and Appearance control. In App icon mode each app's indicator samples its icon's dominant saturated hue (for example Spotify green or Firefox orange), lifting dark brand tones for visibility and falling back to the dock accent for monochrome or unavailable icons. Applies to active and running indicators on the dock and in the live preview.
+- **More indicator shapes:** `indicator_style` now supports six shapes: Dots (`0`), Pills (`1`), Bars (`2`), Rings (`3`), Squares (`4`), and Diamond (`5`). Every shape renders in horizontal and vertical docks and in the Preferences live preview, including off-state markers and active/running glow or halo states.
+- **Tests:** model tests cover icon-color extraction (dominant green/orange, mixed dominance, grayscale/transparent/empty fallbacks, dark-color lifting, mode selection) and the expanded settings round-trip; 32 tests pass.
+
+### Changed
+
+- `DockApp` stores the extracted `icon_rgb`; icons remain RGBA-cached after upload so both the dock and Preferences preview can share color extraction. `Settings.indicator_base` / `Settings.indicator_running` centralize accent vs icon tint behavior.
+- Preferences Appearance adds an **Indicator color** segmented control (Accent / App icon) and expands **Indicator style** to six labels.
+
 ## [1.4.0] - 2026-12-26
 
 ### Fixed

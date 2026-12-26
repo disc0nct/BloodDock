@@ -41,7 +41,7 @@ pub fn os_is_windows() -> bool needs { std.sys.Env } {
 }
 
 /// Current application version shown by the updater UI.
-pub const APP_VERSION: str = "1.4.0";
+pub const APP_VERSION: str = "1.5.0";
 
 /// File locations for the dock.
 pub struct DockPaths {
@@ -58,6 +58,8 @@ pub struct DockApp {
     pub icon: ui.ImageId
     /// Settings-window texture id for the live preview card icon.
     pub settings_icon: ui.ImageId
+    /// Dominant saturated icon RGB (0xRRGGBB), 0 when unavailable/monochrome.
+    pub icon_rgb: u32
     pub rgba: Vec<u8>
     pub tint: u8
     pub windows: Vec<u64>
@@ -677,11 +679,13 @@ fn finish_app(move e: DesktopEntry, home: str, themes: Vec<str>, pinned: bool) -
     if load_icon_rgba(e.icon, themes, home) is .Some(px) {
         rgba = px
     }
+    let icon_rgb = icon_accent_rgb(rgba)
     .Some(DockApp {
         entry: e
         aliases: aliases
         icon: ui.ImageId.none()
         settings_icon: ui.ImageId.none()
+        icon_rgb: icon_rgb
         rgba: rgba
         tint: tint
         windows: []
@@ -839,6 +843,7 @@ fn generic_running_app(cls: str) -> DockApp {
         aliases: aliases
         icon: ui.ImageId.none()
         settings_icon: ui.ImageId.none()
+        icon_rgb: 0u32
         rgba: []
         tint: tint_index(name)
         windows: []
@@ -900,6 +905,7 @@ pub fn refresh_running(mut apps: Vec<DockApp>, available: Vec<AvailApp>, wayland
         }
         let gapp = generic_running_app(cls)
         gapp.entry.icon = icon_path
+        gapp.icon_rgb = icon_accent_rgb(rgba)
         gapp.rgba = rgba
         apps.push(gapp)
         changed = true

@@ -39,11 +39,11 @@ Open Preferences by right-clicking any dock icon and choosing **Settings**.
 | Area | Summary |
 |---|---|
 | Platform | Linux X11 (Wayland through XWayland), Windows 11 preview (Win32/D3D12) |
-| Preferences | Sidebar with Appearance (live preview), Behavior, Previews, Placements (live preview), Pinned Applications, and About (info + updater) |
+| Preferences | Sidebar with Appearance (live preview, six indicator shapes, Accent or App-icon indicator colors), Behavior, Previews, Placements (live preview), Pinned Applications, and About (info + updater) |
 | Default theme / style | Blood / Neon |
 | Default pins | Web browser, file manager, terminal, text editor |
 | Hide/show motion | Glide, Spring, Snappy, Instant with adjustable duration |
-| Hover preview | Configurable dwell (350 ms default) → interactive card showing every open window of the app as live thumbnail tiles (~20 fps capture budget, one tile per tick at displayed tile size); minimized windows use a cached last frame with a Minimized badge; click a tile to focus/restore, click outside or move away to dismiss; dock and card stay visible together with auto-hide/smart-hide |
+| Hover preview | Configurable dwell (350 ms default) → interactive card with centered app name/window count showing every open window of the app as live thumbnail tiles (~20 fps capture budget, one tile per tick at displayed tile size); minimized windows use a cached last frame with a Minimized badge; click a tile to focus/restore, click outside or move away to dismiss; dock and card stay visible together with auto-hide/smart-hide |
 | Attention / motion | Pulsing amber attention badge until focus; fade/spring app open-close tile transitions; real Glass, Solid, Outline, and Neon styles |
 | Auto-hide | Full off-screen auto-hide or intelligent overlap-only auto-hide, with delay and edge trigger controls |
 | Configuration | `~/.config/blooddock/settings.conf` and `apps.conf` |

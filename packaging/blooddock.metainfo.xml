@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.5.0" date="2026-12-26">
+      <description>
+        <p>Removes the clipped rectangular shadow fringe from the Solid dock and preview card, adds automatic per-app icon-colored indicators and six indicator shapes (Dots, Pills, Bars, Rings, Squares, Diamond), and centers the hover-preview app name and window count.</p>
+      </description>
+    </release>
     <release version="1.4.0" date="2026-12-26">
       <description>
         <p>Keeps the dock and interactive hover preview visible together with auto-hide and smart-hide, previews minimized windows from their latest captured frame, adds accent color, dock opacity, indicator style, separator, preview toggle/delay and unpinned-app settings, and redesigns Preferences with a sidebar and live preview.</p>

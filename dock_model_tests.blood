@@ -211,19 +211,19 @@ test "settings defaults, parse and clamping round-trip" {
     let d = Settings {}
     assert d.icon_size == 48u64 && d.zoom_pct == 25u64 && d.spacing == 0u64 && d.radius == 16u64 && d.edge_margin == 4u64
     assert d.position == 0u8 && d.align == 1u8 && d.theme_id == 2u8 && d.style_id == 3u8
-    assert d.accent_id == 0u8 && d.opacity_pct == 100u64 && d.indicator_style == 0u8 && d.show_separator
+    assert d.accent_id == 0u8 && d.opacity_pct == 100u64 && d.indicator_style == 0u8 && d.indicator_color_mode == 0u8 && d.show_separator
     assert d.show_indicators && d.minimize_on_click && !d.auto_hide && !d.smart_hide
     assert d.anim_style == 0u8 && d.anim_ms == 220u64 && d.hide_delay_ms == 0u64 && d.edge_trigger == 3u64
     assert d.show_previews && d.preview_delay_ms == 350u64 && !d.workspace_only && d.show_unpinned
     assert d.dock_size == 4u64 && d.auto_adjust && d.update_auto_check
-    let parsed = parse_settings("# prefs\nicon_size=999\nzoom_pct=999\nspacing=5\nradius=30\nedge_margin=10\nposition=2\nalign=2\ntheme_id=9\nstyle_id=9\naccent_id=9\nopacity_pct=10\nshow_indicators=false\nindicator_style=9\nshow_separator=false\nminimize_on_click=false\nauto_hide=true\nsmart_hide=true\nanim_style=9\nanim_ms=999\nhide_delay_ms=9999\nedge_trigger=0\nshow_previews=false\npreview_delay_ms=9999\nworkspace_only=true\nshow_unpinned=false\ndock_size=99\nauto_adjust=false\nupdate_auto_check=false\nunknown=1\n")
+    let parsed = parse_settings("# prefs\nicon_size=999\nzoom_pct=999\nspacing=5\nradius=30\nedge_margin=10\nposition=2\nalign=2\ntheme_id=9\nstyle_id=9\naccent_id=9\nopacity_pct=10\nshow_indicators=false\nindicator_style=9\nindicator_color_mode=9\nshow_separator=false\nminimize_on_click=false\nauto_hide=true\nsmart_hide=true\nanim_style=9\nanim_ms=999\nhide_delay_ms=9999\nedge_trigger=0\nshow_previews=false\npreview_delay_ms=9999\nworkspace_only=true\nshow_unpinned=false\ndock_size=99\nauto_adjust=false\nupdate_auto_check=false\nunknown=1\n")
     assert parsed.icon_size == 56u64
     assert parsed.zoom_pct == 60u64
     assert parsed.spacing == 5u64
     assert parsed.radius == 30u64
     assert parsed.edge_margin == 10u64
     assert parsed.position == 2u8 && parsed.align == 2u8 && parsed.theme_id == 2u8 && parsed.style_id == 3u8
-    assert parsed.accent_id == 6u8 && parsed.opacity_pct == 40u64 && parsed.indicator_style == 1u8 && !parsed.show_separator
+    assert parsed.accent_id == 6u8 && parsed.opacity_pct == 40u64 && parsed.indicator_style == 5u8 && parsed.indicator_color_mode == 1u8 && !parsed.show_separator
     assert !parsed.show_indicators && !parsed.minimize_on_click && parsed.smart_hide && !parsed.auto_hide
     assert parsed.anim_style == 3u8 && parsed.anim_ms == 400u64 && parsed.hide_delay_ms == 1200u64 && parsed.edge_trigger == 1u64
     assert !parsed.show_previews && parsed.preview_delay_ms == 1200u64 && parsed.workspace_only && !parsed.show_unpinned
@@ -238,6 +238,9 @@ test "customization helpers: accents, opacity and preview delay" {
     assert accent_name(0u8) == "Auto" && accent_name(1u8) == "Red" && accent_name(2u8) == "Blue"
     assert accent_name(3u8) == "Green" && accent_name(4u8) == "Amber" && accent_name(5u8) == "Violet" && accent_name(6u8) == "Rose"
     assert indicator_style_name(0u8) == "Dots" && indicator_style_name(1u8) == "Pills"
+    assert indicator_style_name(2u8) == "Bars" && indicator_style_name(3u8) == "Rings"
+    assert indicator_style_name(4u8) == "Squares" && indicator_style_name(5u8) == "Diamond"
+    assert indicator_color_mode_name(0u8) == "Accent" && indicator_color_mode_name(1u8) == "App icon"
     assert accent_color_for(2u8, 0u8) == accent_color(2u8)
     assert accent_color_for(1u8, 0u8) == accent_color(1u8)
     assert accent_color_for(2u8, 1u8) != accent_color_for(2u8, 2u8)
@@ -252,6 +255,68 @@ test "customization helpers: accents, opacity and preview delay" {
     assert !preview_dwell_ready_for(1_099_999_999u64, 1_000_000_000u64, 100u64)
     assert preview_dwell_ready_for(1_100_000_000u64, 1_000_000_000u64, 100u64)
     assert !preview_dwell_ready_for(999_999_999u64, 1_000_000_000u64, 0u64)
+}
+
+test "icon accent extraction and indicator color modes" {
+    let green: Vec<u8> = []
+    for _ in 0..64u64 {
+        green.push(30u8)
+        green.push(215u8)
+        green.push(96u8)
+        green.push(255u8)
+    }
+    let g = icon_accent_rgb(green)
+    assert g != 0u32
+    assert ((g >> 16u32) & 255u32) < 60u32
+    assert ((g >> 8u32) & 255u32) > 180u32
+    assert (g & 255u32) < 130u32
+
+    let orange: Vec<u8> = []
+    for _ in 0..48u64 {
+        orange.push(255u8)
+        orange.push(120u8)
+        orange.push(30u8)
+        orange.push(255u8)
+    }
+    for _ in 0..8u64 {
+        orange.push(40u8)
+        orange.push(40u8)
+        orange.push(255u8)
+        orange.push(255u8)
+    }
+    let o = icon_accent_rgb(orange)
+    assert ((o >> 16u32) & 255u32) > 180u32
+    assert ((o >> 8u32) & 255u32) > 70u32 && ((o >> 8u32) & 255u32) < 170u32
+    assert (o & 255u32) < 80u32
+
+    let gray: Vec<u8> = []
+    for _ in 0..16u64 {
+        gray.push(128u8)
+        gray.push(128u8)
+        gray.push(128u8)
+        gray.push(255u8)
+    }
+    assert icon_accent_rgb(gray) == 0u32
+    let transparent: Vec<u8> = []
+    for _ in 0..16u64 {
+        transparent.push(0u8)
+        transparent.push(255u8)
+        transparent.push(0u8)
+        transparent.push(20u8)
+    }
+    assert icon_accent_rgb(transparent) == 0u32
+    let empty: Vec<u8> = []
+    assert icon_accent_rgb(empty) == 0u32
+
+    let dark = icon_indicator_color(0x401000u32)
+    assert dark.r > 0.35 && dark.g < 0.2
+    let accent = Settings {}.accent()
+    assert Settings {}.indicator_base(g) == accent
+    assert Settings { indicator_color_mode: 1u8 }.indicator_base(0u32) == accent
+    assert Settings { indicator_color_mode: 1u8 }.indicator_base(g) == icon_indicator_color(g)
+    assert Settings { indicator_color_mode: 1u8 }.indicator_running(g) != Settings {}.indicator_running(g)
+    assert Settings {}.indicator_running(g) == dot_running_color(2u8)
+    assert Settings { accent_id: 4u8 }.indicator_running(0u32) != dot_running_color(2u8)
 }
 
 test "autostart desktop entry content and state" {

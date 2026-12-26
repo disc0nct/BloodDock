@@ -17,9 +17,9 @@
 - **Smart first run** — starts with your web browser, file manager, terminal, and text editor pinned.
 - **Smooth zoom** — continuous bell-curve magnification with springy neighbour spacing.
 - **Lean runtime** — event/timer-driven waits, one-tile 20 fps preview refresh, lazy preview windows, and compact GPU/font caches keep idle and active CPU/RAM low on both Linux and Windows.
-- **Hover window previews** — rest on a running or open app for the configured Preview delay (350 ms default) to see every open window at once as live thumbnail tiles, with the app name and window titles. Minimized windows show their latest captured frame with a **Minimized** badge and restore on click. Click a tile to focus that window, click anywhere outside to dismiss, or move away for a smooth fade-out. Closed pinned apps do not show previews.
+- **Hover window previews** — rest on a running or open app for the configured Preview delay (350 ms default) to see every open window at once as live thumbnail tiles, with the centered app name and window titles. Minimized windows show their latest captured frame with a **Minimized** badge and restore on click. Click a tile to focus that window, click anywhere outside to dismiss, or move away for a smooth fade-out. Closed pinned apps do not show previews.
 - **Attention indicators** — apps whose windows request attention show a pulsing amber badge on the dock until focused (EWMH urgency on Linux, taskbar flash notifications on Windows), while app tiles fade/spring in and out as apps open and close.
-- **Deep customization** — theme, dock style, accent color (Red/Blue/Green/Amber/Violet/Rose or theme Auto), dock opacity, icon size, magnification, spacing, corner radius, dock padding, Dots/Pills indicators, pinned/running separator toggle, preview toggle/delay, unpinned-running-app visibility, workspace filter, and startup controls.
+- **Deep customization** — theme, dock style, accent color (Red/Blue/Green/Amber/Violet/Rose or theme Auto), dock opacity, icon size, magnification, spacing, corner radius, dock padding, six indicator shapes (Dots/Pills/Bars/Rings/Squares/Diamond), Accent or App-icon indicator color, pinned/running separator toggle, preview toggle/delay, unpinned-running-app visibility, workspace filter, and startup controls.
 - **Dock size + auto-fit** — adjust bar thickness with the Dock size slider; Auto-adjust size shrinks icons and spacing to stay within 90% of the screen edge.
 - **Smooth hide/show motion** — animated edge slides in Glide, Spring, Snappy, or Instant styles with adjustable duration, plus springy app-open/close icon transitions.
 - **Blood + Neon by default** — Blood, Midnight, and Graphite themes with Glass (translucent tinted glass with rim light and sheen), Solid, Outline, and Neon finishes.
@@ -41,7 +41,7 @@
 | Middle click | New window/instance |
 | Right click | Action strip: Open, New, Close, Pin (running apps) / Unpin (pinned apps), Settings, Quit, Back |
 | Right click → Settings | Sidebar Preferences with live dock preview |
-| Preferences → Appearance | Theme, dock style, accent color, opacity, icon size/magnification/spacing, corner radius, dock padding, indicators (Dots/Pills), separator toggle, auto-adjust |
+| Preferences → Appearance | Theme, dock style, accent color, opacity, icon size/magnification/spacing, corner radius, dock padding, indicator style (Dots/Pills/Bars/Rings/Squares/Diamond), indicator color (Accent/App icon), separator toggle, auto-adjust |
 | Preferences → Behavior | Motion style/duration, auto-hide timing, show unpinned running apps, workspace filter, start at login, click behavior |
 | Preferences → Previews | Hover preview toggle and delay |
 | Preferences → Placements | Screen edge, alignment, margin |
