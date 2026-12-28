@@ -62,7 +62,7 @@ foreach ($d in @("assets", "docs")) {
         Copy-Item -Recurse $src $target -Force
     }
 }
-foreach ($f in @("README.md", "CHANGELOG.md", "LICENSE", "version.txt")) {
+foreach ($f in @("README.md", "CHANGELOG.md", "LICENSE", "BLOODHEROUI-LICENSE.txt", "BLOODHEROUI-NOTICE.txt", "version.txt")) {
     $src = Join-Path $srcDir $f
     if (Test-Path $src) { Copy-Item $src (Join-Path $dest $f) -Force }
 }

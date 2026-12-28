@@ -331,9 +331,15 @@ pub enum Transition {
     Curve(ui.motion.Spring)
 }
 
+/// Reading order for a subtree. Accepted for BloodHeroUI v0.2.0 compatibility; this fork lays out
+/// left-to-right and ignores the field.
+@derive(Eq, Hash, Copy)
+pub enum Direction { Inherit, LeftToRight, RightToLeft }
+
 /// Visual, padding, clip, motion, and typography style of a declared node; `Decl.styles[0]` is `Style.plain()`.
 @derive(Eq, Hash, Copy)
 pub struct Style {
+    direction: ui.Direction = .Inherit
     pad: ui.Insets = ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, specified: false }
     radius: f32 = 0.0
     /// Optional per-corner radii `[tl, tr, br, bl]` in points. When present, overrides `radius`.
@@ -426,6 +432,8 @@ pub struct Style {
     glass_rim: Option<ui.GlassRim> = Option.None
     /// Optional 2-stop linear gradient surface (`ui.QUAD_GRADIENT`).
     gradient: Option<ui.Gradient> = Option.None
+    /// Compatibility field for BloodHeroUI v0.2.0; this fork renders at scale 1.0 and ignores it.
+    scale: f32 = 1.0
 }
 
 @budget(max_heap_allocs: 0)
@@ -795,6 +803,20 @@ pub struct Font {
     size_pt: f32 = 0.0
     align: ui.TextAlign = ui.TextAlign.Left
     explicit_face: bool = false
+    /// Compatibility fields for BloodHeroUI v0.2.0 typography. This fork's host text layout
+    /// uses its own metrics; `block_height` honors the pitch for layout math.
+    line_height: f32 = 0.0
+    trim_line_height: bool = true
+    tabular_digits: bool = false
+    letter_spacing: f32 = 0.0
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Font.block_height(f: ui.Font, natural: f32, lines: u64) -> f32 {
+    let count = if lines > 0u64 { lines } else { 1u64 }
+    let pitch = std.f32.round(std.num.min<f32>(ui.nonneg_f32(f.line_height), 255.9375) * 16.0) / 16.0
+    if pitch == 0.0 { return natural * count.to_f32() }
+    if f.trim_line_height { natural + pitch * (count - 1u64).to_f32() } else { pitch * count.to_f32() }
 }
 
 @inline(always)

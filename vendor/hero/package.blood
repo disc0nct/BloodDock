@@ -1,0 +1,13 @@
+Package {
+    name: "hero"
+    version: "0.2.0"
+    caps: []
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "svg", source: .Blood }
+        Dep { name: "color", source: .Blood }
+        Dep { name: "hero.core" }
+        Dep { name: "hero.theme" }
+    ]
+}

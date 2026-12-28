@@ -22,9 +22,10 @@
 - **Deep customization** — theme, dock style, accent color (Red/Blue/Green/Amber/Violet/Rose or theme Auto), dock opacity, icon size, magnification, spacing, corner radius, dock padding, six indicator shapes (Dots/Pills/Bars/Rings/Squares/Diamond), Accent or App-icon indicator color, pinned/running separator toggle, preview toggle/delay, unpinned-running-app visibility, workspace filter, and startup controls.
 - **Dock size + auto-fit** — adjust bar thickness with the Dock size slider; Auto-adjust size shrinks icons and spacing to stay within 90% of the screen edge.
 - **Smooth hide/show motion** — animated edge slides in Glide, Spring, Snappy, or Instant styles with adjustable duration, plus springy app-open/close icon transitions.
+- **Selectable click effects** — choose Ripple (soft icon-colored bloom, thin fading hairline ring, gentle lift), Glow (wider bloom), Spring (press and springy lift/settle), Tactile (firm press and crisp release), or Off for dock-icon click feedback.
 - **Blood + Neon by default** — Blood, Midnight, and Graphite themes with Glass (translucent tinted glass with rim light and sheen), Solid, Outline, and Neon finishes.
-- **Sidebar Preferences** — Appearance, Behavior, Previews, Placements, Pinned Applications (with live pinned/available app search and counts), and About (app/platform/license info plus the GitHub Release updater); Appearance and Placements show a live dock preview and the dock stays visible while Preferences is open.
-- **About tab** — version, platform/backend, toolkit, license, project address, and the GitHub Release update controls.
+- **Sidebar Preferences with BloodHeroUI** — Appearance, Behavior (including the Click effect selector), Previews, Placements, Pinned Applications (with live pinned/available app search, built-in clear, and counts), and About (app/platform/license info plus the GitHub Release updater); Appearance and Placements show a live dock preview and the dock stays visible while Preferences is open. The Settings window uses vendored BloodHeroUI components on the dark BloodRed skin.
+- **About tab** — version, platform/backend, toolkit (`Blood + vendored ui + BloodHeroUI`), license (`MIT · BloodHeroUI Apache-2.0`), project address, and the GitHub Release update controls.
 - **Built-in updater** — background GitHub Releases check, SHA256 verification, and automatic package install/restart on Linux; Windows downloads the verified portable ZIP and replaces/restarts the dock.
 - **Auto-hide** — full off-screen auto-hide, or **intelligent auto-hide** that stays visible on a clear desktop and hides only when a window overlaps the dock; pauses while Preferences is open. Hovering an open preview card keeps the dock visible with either auto-hide mode so tiles stay clickable.
 - **Native backends** — one persistent X11/EWMH controller on Linux and a native Win32/D3D12 host on Windows 11 (preview).
@@ -42,7 +43,7 @@
 | Right click | Action strip: Open, New, Close, Pin (running apps) / Unpin (pinned apps), Settings, Quit, Back |
 | Right click → Settings | Sidebar Preferences with live dock preview |
 | Preferences → Appearance | Theme, dock style, accent color, opacity, icon size/magnification/spacing, corner radius, dock padding, indicator style (Dots/Pills/Bars/Rings/Squares/Diamond), indicator color (Accent/App icon), separator toggle, auto-adjust |
-| Preferences → Behavior | Motion style/duration, auto-hide timing, show unpinned running apps, workspace filter, start at login, click behavior |
+| Preferences → Behavior | Motion style/duration, auto-hide timing, show unpinned running apps, workspace filter, start at login, click effect (Ripple/Glow/Spring/Tactile/Off), click-to-minimize |
 | Preferences → Previews | Hover preview toggle and delay |
 | Preferences → Placements | Screen edge, alignment, margin |
 | Preferences → About | App/platform/license info and update checks/install |
@@ -71,4 +72,4 @@ Full guides live in [`docs/`](docs/README.md):
 
 ## License
 
-MIT © 2026 disc0nct · see [LICENSE](LICENSE)
+MIT © 2026 disc0nct — see [LICENSE](LICENSE). Vendored BloodHeroUI components are licensed under Apache-2.0 and include Lucide icons (ISC) and Feather icons (MIT); see `vendor/hero/LICENSE` and `vendor/hero/NOTICE`.

@@ -391,6 +391,79 @@ pub fn hover_scale_zoom(i: u64, hovered: i64, zoom_pct: u64) -> f32 {
     1.0 + base * (zoom_pct.to_f32() / 42.0)
 }
 
+/// Total duration of the release bloom feedback in milliseconds.
+pub const CLICK_FX_DURATION_MS: u64 = 340u64;
+
+/// Normalized 0..1 click-feedback progress for an elapsed time in milliseconds.
+pub fn click_fx_progress(elapsed_ms: f32) -> f32 {
+    let p = elapsed_ms / CLICK_FX_DURATION_MS.to_f32()
+    if p < 0.0 { 0.0 } else if p > 1.0 { 1.0 } else { p }
+}
+
+/// Smooth quart-out deceleration for the hairline pulse.
+pub fn click_fx_ease(p: f32) -> f32 {
+    let t = std.num.clamp(p, 0.0, 1.0)
+    let q = 1.0 - t
+    1.0 - q * q * q * q
+}
+
+/// Single damped release lift: a gentle outward breath that settles, with no oscillation.
+pub fn click_fx_lift_scale(p: f32) -> f32 {
+    let t = std.num.clamp(p, 0.0, 1.0)
+    if t <= 0.0 || t >= 1.0 { return 1.0 }
+    1.0 + 0.026 * std.f32.sin(t * ui.motion.TAU * 0.5) * (1.0 - t)
+}
+
+/// Spring-style release: one readable lift, a tiny settling dip, then rest.
+pub fn click_fx_spring_scale(p: f32) -> f32 {
+    let t = std.num.clamp(p, 0.0, 1.0)
+    if t <= 0.0 || t >= 1.0 { return 1.0 }
+    let q = 1.0 - t
+    1.0 + 0.075 * std.f32.sin(ui.motion.TAU * 1.5 * t) * q * q
+}
+
+/// Style-aware release scale. 0 Ripple, 1 Glow, 2 Spring, 3 Tactile, 4 Off.
+pub fn click_fx_scale_for(style: u8, p: f32) -> f32 {
+    if style == 0u8 || style == 3u8 {
+        click_fx_lift_scale(p)
+    } else if style == 1u8 {
+        1.0 + (click_fx_lift_scale(p) - 1.0) * 0.4
+    } else if style == 2u8 {
+        click_fx_spring_scale(p)
+    } else {
+        1.0
+    }
+}
+
+/// Fading opacity of the thin hairline pulse after release.
+pub fn click_fx_ring_alpha(p: f32) -> f32 {
+    let q = 1.0 - std.num.clamp(p, 0.0, 1.0)
+    0.42 * q * q * q
+}
+
+/// Fading opacity of the soft icon-colored bloom after release.
+pub fn click_fx_glow_alpha(p: f32) -> f32 {
+    let q = 1.0 - std.num.clamp(p, 0.0, 1.0)
+    0.24 * q * q
+}
+
+/// Restrained press compression while a mouse button is held.
+pub fn press_feedback_scale(p: f32) -> f32 {
+    1.0 - 0.065 * std.num.clamp(p, -0.1, 1.1)
+}
+
+/// Style-aware press compression. 0 Ripple, 1 Glow, 2 Spring, 3 Tactile, 4 Off.
+pub fn press_feedback_scale_for(style: u8, p: f32) -> f32 {
+    let depth = if style == 4u8 {
+        0.0
+    } else if style == 2u8 || style == 3u8 {
+        0.085
+    } else {
+        0.065
+    }
+    1.0 - depth * std.num.clamp(p, -0.1, 1.1)
+}
+
 /// Reads the plain app-list config: one desktop id per line, `#` comments.
 pub fn parse_config(text: str) -> Vec<str> {
     let out: Vec<str> = []

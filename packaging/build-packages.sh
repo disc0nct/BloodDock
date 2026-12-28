@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${VERSION:-1.5.0}"
+VERSION="${VERSION:-1.6.0}"
 RELEASE="${RELEASE:-1}"
 MAINTAINER="disc0nct <disc0nct@users.noreply.github.com>"
 
@@ -61,6 +61,8 @@ stage_files() {
   install -m 0644 "$ROOT/packaging/blooddock.desktop" "$stage/usr/share/applications/blooddock.desktop"
   install -m 0644 "$ROOT/packaging/blooddock.metainfo.xml" "$stage/usr/share/metainfo/blooddock.metainfo.xml"
   install -m 0644 "$ROOT/LICENSE" "$stage/usr/share/doc/blooddock/LICENSE"
+  install -m 0644 "$ROOT/vendor/hero/LICENSE" "$stage/usr/share/doc/blooddock/BLOODHEROUI-LICENSE.txt"
+  install -m 0644 "$ROOT/vendor/hero/NOTICE" "$stage/usr/share/doc/blooddock/BLOODHEROUI-NOTICE.txt"
   install -m 0644 "$ROOT/README.md" "$stage/usr/share/doc/blooddock/README.md"
   install -m 0644 "$ROOT/CHANGELOG.md" "$stage/usr/share/doc/blooddock/CHANGELOG.md"
   install -d "$stage/usr/share/doc/blooddock/docs"
@@ -89,9 +91,9 @@ Maintainer: ${MAINTAINER}
 Homepage: https://github.com/disc0nct/BloodDock
 Description: sleek application dock built in Blood
  BloodDock is a slim Linux application dock with pinned and running
- applications, continuous bell-curve magnification, glowing running
- indicators, sidebar Preferences with live preview, dock styles, and full
- off-screen auto-hide.
+ applications, continuous bell-curve magnification, selectable click effects,
+ glowing running indicators, BloodHeroUI sidebar Preferences with live preview,
+ dock styles, and full off-screen auto-hide.
 EOF
 cat > "$DEB/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
@@ -126,6 +128,25 @@ Files: *
 Copyright: 2026 disc0nct
 License: MIT
 
+Files: vendor/hero/* vendor/hero.core/* vendor/hero.theme/*
+Copyright: 2026 BloodHeroUI contributors
+Copyright: 2026 RuneHeroUI contributors
+Copyright: 2025 NextUI Inc.
+Copyright: 2026 HeroGPUI contributors
+License: Apache-2.0
+ On Debian systems, the complete text of the Apache License 2.0 can be found in
+ /usr/share/common-licenses/Apache-2.0; the upstream text and notice are also
+ installed under /usr/share/doc/blooddock/BLOODHEROUI-LICENSE.txt and
+ /usr/share/doc/blooddock/BLOODHEROUI-NOTICE.txt.
+
+Files: vendor/hero.theme/icons.blood
+Copyright: 2026 Lucide Icons and Contributors
+License: ISC
+
+Files: vendor/hero.theme/icons.blood
+Copyright: 2013-present Cole Bemis
+License: MIT
+
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal
@@ -144,6 +165,19 @@ License: MIT
  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
+
+License: ISC
+ Permission to use, copy, modify, and/or distribute this software for any
+ purpose with or without fee is hereby granted, provided that the above
+ copyright notice and this permission notice appear in all copies.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 EOF
 dpkg-deb --build --root-owner-group "$DEB" "$DIST/blooddock_${VERSION}_amd64.deb" >/dev/null
 
@@ -158,6 +192,8 @@ mv "$SRC_DIR/usr/bin/BloodDock" "$SRC_DIR/blooddock-wrapper.sh"
 cp "$SRC_DIR/usr/share/applications/blooddock.desktop" "$SRC_DIR/blooddock.desktop"
 cp "$SRC_DIR/usr/share/metainfo/blooddock.metainfo.xml" "$SRC_DIR/blooddock.metainfo.xml"
 cp "$SRC_DIR/usr/share/doc/blooddock/LICENSE" "$SRC_DIR/LICENSE"
+cp "$SRC_DIR/usr/share/doc/blooddock/BLOODHEROUI-LICENSE.txt" "$SRC_DIR/BLOODHEROUI-LICENSE.txt"
+cp "$SRC_DIR/usr/share/doc/blooddock/BLOODHEROUI-NOTICE.txt" "$SRC_DIR/BLOODHEROUI-NOTICE.txt"
 cp "$SRC_DIR/usr/share/doc/blooddock/README.md" "$SRC_DIR/README.md"
 cp "$SRC_DIR/usr/share/doc/blooddock/CHANGELOG.md" "$SRC_DIR/CHANGELOG.md"
 cp -a "$SRC_DIR/usr/share/doc/blooddock/docs" "$SRC_DIR/docs"

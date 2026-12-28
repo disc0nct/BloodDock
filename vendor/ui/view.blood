@@ -2040,6 +2040,14 @@ priv fn SimpleFieldBook.sync_owners(mut b: SimpleFieldBook, a: ui.authority.Cont
     }
 }
 
+/// Compatibility hook for BloodHeroUI v0.2.0 container helpers. This UI fork predates probe
+/// pruning, so every container body runs as before.
+@budget(max_heap_allocs: 0)
+pub fn probe_enter<Msg>(v: ui.View<Msg>) -> bool {
+    let _ = v
+    true
+}
+
 namespace ui
 
 /// Closes any open memo stack/recording after an aborted draw so the next `View.begin()`
@@ -2710,6 +2718,7 @@ pub struct Mark {
     node: u32
     is_switch: bool = false
     is_dialog: bool = false
+    is_heading: bool = false
     multiline_field: bool = false
     field_label: Option<(u32, u32)> = Option.None
     decorative: bool = false
@@ -2731,6 +2740,27 @@ pub fn View.decorative<Msg>(mut v: ui.View<Msg>) {
         node, decorative: true, flags: 0u8, value_at: 0u32, value_len: 0u32
     })
     v.edit_gen = v.edit_gen.wrapping_add(1u64)
+}
+
+/// Mark the preceding text as a screen reader heading without changing its style.
+pub fn View.describe_heading<Msg>(mut v: ui.View<Msg>) {
+    let .Some(node) = last_scoped_node(v) else { return }
+    if !(v.decl.kind[node.to_u64()] is ui.engine.Kind.Text) { return }
+    v.decl.marks.push(ui.engine.Mark {
+        node, is_heading: true, flags: 0u8, value_at: 0u32, value_len: 0u32
+    })
+    v.edit_gen = v.edit_gen.wrapping_add(1u64)
+}
+
+/// Reading order query for BloodHeroUI v0.2.0. This fork lays out left-to-right, so an
+/// explicit RightToLeft style is reported faithfully while inherited direction stays LTR.
+pub fn View.rtl<Msg>(v: ui.View<Msg>) -> bool {
+    if v.open.len() == 0 { return false }
+    let parent = v.open[v.open.len() - 1].to_u64()
+    if parent >= v.decl.style.len() { return false }
+    let slot = v.decl.style[parent].to_u64()
+    if slot >= v.decl.styles.len() { return false }
+    v.decl.styles[slot].direction == .RightToLeft
 }
 
 /// Declare the last button's state. Off is distinct from a plain push button.

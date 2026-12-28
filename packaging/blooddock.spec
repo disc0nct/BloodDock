@@ -1,8 +1,8 @@
 Name:           blooddock
-Version:        1.5.0
+Version:        1.6.0
 Release:        1
 Summary:        Sleek application dock built in Blood
-License:        MIT
+License:        MIT AND Apache-2.0 AND ISC
 URL:            https://github.com/disc0nct/BloodDock
 Source0:        %{name}-%{version}.tar.gz
 BuildArch:      x86_64
@@ -14,9 +14,9 @@ Requires:       glib2
 
 %description
 BloodDock is a slim application dock for Linux desktops with pinned and
-running apps, continuous bell-curve magnification, glowing running
-indicators, sidebar Preferences with live preview, dock styles, and full
-off-screen auto-hide.
+running apps, continuous bell-curve magnification, selectable click effects,
+glowing running indicators, BloodHeroUI sidebar Preferences with live preview,
+dock styles, and full off-screen auto-hide.
 
 %prep
 %autosetup
@@ -36,7 +36,7 @@ install -m 0644 libwgpu_native.so %{buildroot}%{_libdir}/blooddock/libwgpu_nativ
 install -m 0755 blooddock-wrapper.sh %{buildroot}%{_bindir}/BloodDock
 install -m 0644 blooddock.desktop %{buildroot}%{_datadir}/applications/blooddock.desktop
 install -m 0644 blooddock.metainfo.xml %{buildroot}%{_datadir}/metainfo/blooddock.metainfo.xml
-install -m 0644 LICENSE README.md CHANGELOG.md %{buildroot}%{_datadir}/doc/blooddock/
+install -m 0644 LICENSE BLOODHEROUI-LICENSE.txt BLOODHEROUI-NOTICE.txt README.md CHANGELOG.md %{buildroot}%{_datadir}/doc/blooddock/
 install -d %{buildroot}%{_datadir}/doc/blooddock/docs
 install -m 0644 docs/*.md %{buildroot}%{_datadir}/doc/blooddock/docs/
 for size in 16 24 32 48 64 128 256 512; do
@@ -50,7 +50,7 @@ done
 %{_datadir}/applications/blooddock.desktop
 %{_datadir}/metainfo/blooddock.metainfo.xml
 %{_datadir}/icons/hicolor/*/apps/blooddock.png
-%license %{_datadir}/doc/blooddock/LICENSE
+%license %{_datadir}/doc/blooddock/LICENSE %{_datadir}/doc/blooddock/BLOODHEROUI-LICENSE.txt %{_datadir}/doc/blooddock/BLOODHEROUI-NOTICE.txt
 %doc %{_datadir}/doc/blooddock/README.md
 %doc %{_datadir}/doc/blooddock/CHANGELOG.md
 %doc %{_datadir}/doc/blooddock/docs/*
@@ -72,6 +72,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
+* Mon Dec 28 2026 disc0nct <disc0nect@users.noreply.github.com> - 1.6.0-1
+- Add five selectable dock click effects (Ripple, Glow, Spring, Tactile, Off), rebuild Preferences on BloodHeroUI with a dark BloodRed theme, and move the toolchain to Blood 0.0.25.
+
 * Sat Dec 26 2026 disc0nct <disc0nect@users.noreply.github.com> - 1.5.0-1
 - Remove clipped rectangular shadows from the Solid dock and hover preview, add automatic app-icon indicator colors and six indicator shapes (Dots/Pills/Bars/Rings/Squares/Diamond), and center hover preview app names.
 

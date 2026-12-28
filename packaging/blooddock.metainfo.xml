@@ -2,11 +2,11 @@
 <component type="desktop-application">
   <id>blooddock.desktop</id>
   <metadata_license>MIT</metadata_license>
-  <project_license>MIT</project_license>
+  <project_license>MIT AND Apache-2.0 AND ISC</project_license>
   <name>BloodDock</name>
   <summary>Sleek application dock built in Blood</summary>
   <description>
-    <p>BloodDock is a slim application dock for Linux desktops with pinned and running apps, smooth magnification, running indicators, sidebar Preferences with live preview, dock styles, and auto-hide.</p>
+    <p>BloodDock is a slim application dock for Linux desktops with pinned and running apps, smooth magnification, selectable click effects, running indicators, BloodHeroUI sidebar Preferences with live preview, dock styles, and auto-hide.</p>
   </description>
   <launchable type="desktop-id">blooddock.desktop</launchable>
   <provides>
@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.6.0" date="2026-12-28">
+      <description>
+        <p>Adds five selectable dock click effects (Ripple, Glow, Spring, Tactile, Off) and rebuilds the Preferences window on BloodHeroUI components with a dark BloodRed theme, including a live click-effect selector, vertically centered search input, per-tab scroll reset, and clearer pinned-app actions.</p>
+      </description>
+    </release>
     <release version="1.5.0" date="2026-12-26">
       <description>
         <p>Removes the clipped rectangular shadow fringe from the Solid dock and preview card, adds automatic per-app icon-colored indicators and six indicator shapes (Dots, Pills, Bars, Rings, Squares, Diamond), and centers the hover-preview app name and window count.</p>

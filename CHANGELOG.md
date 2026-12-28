@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.6.0] - 2026-12-28
+
+### Added
+
+- **Selectable dock click effects:** new `click_fx_style` setting (`0` Ripple, `1` Glow, `2` Spring, `3` Tactile, `4` Off; default Ripple) and a **Click effect** segmented control in **Preferences → Behavior → Clicks** with a one-line description of the selected style.
+  - **Ripple:** a soft icon-colored radial bloom (accent fallback for monochrome or missing icons), one thin low-alpha hairline ring, and a gentle release lift after a restrained press compression; bloom, ring, and lift are bounded to the dock window so the effect does not clip.
+  - **Glow:** a wider, brighter icon-colored bloom that fades out after the press, with a subtle lift.
+  - **Spring:** deeper press compression followed by a quick spring lift with a small damped overshoot and settle.
+  - **Tactile:** deeper press compression and a crisp release lift with no glow or ring.
+  - **Off:** disables press and click feedback completely; launching, focusing, and minimizing apps are unchanged.
+  - The feedback timer runs at 16 ms only while a 340 ms click animation is active, and click styles are applied to dock icons in both horizontal and vertical docks.
+
+- **BloodHeroUI Preferences:** rebuilt the Settings window on vendored BloodHeroUI v0.2.0 components using the dark `BloodRed` skin and compact typography. It now uses `hero.page`, `hero.surface`, `hero.card`, `hero.card_header`/`card_title`/`card_description`, `hero.alert`, `hero.chip`, `hero.avatar`, `hero.button`, `hero.toggle_button_group`, `hero.slider`, `hero.switch`, `hero.search_field`, `hero.empty_state`, `hero.separator`, `hero.heading`, and `hero.text` throughout. Sidebar sections, live dock preview, pin search/reorder/add/remove, updater, Done/Escape, Reset to defaults, and the 790 px minimum width are preserved. Pinned Applications now uses the HeroUI search field with a built-in clear action, count chips, icon actions with accessible labels for reorder/remove, and empty states for unmatched searches; switching sections, editing the pin query, or removing a pinned app resets the scroll position; search text and caret are vertically centered.
+- **Vendored BloodHeroUI workspace packages:** added `vendor/hero.core`, `vendor/hero.theme`, and `vendor/hero` (Apache-2.0 LICENSE and NOTICE included) wired to the local `vendor/ui` fork. `vendor/ui` gained the compatibility surface needed by BloodHeroUI v0.2.0: `ui.Direction`, `ui.engine.probe_enter`, `View.rtl`, `View.describe_heading` with native heading-role accessibility, extra `ui.Font` line/spacing fields and `Font.block_height`, `ui.Style.scale`, and `ui.motion`-typed transitions; HeroUI's modal tokens now resolve against the vendored `ui.motion` definitions. The unused HeroUI textarea module and its `ui.doc`/external `motion` package requirements were removed, leaving five locked Blood packages (`abi`, `color`, `image`, `svg`, `xml`).
+
+### Changed
+
+- **Blood 0.0.25 toolchain:** refreshed `package.lock` to Blood v0.0.25 (`abi`/`color`/`image`/`svg`/`xml` at commit `427981f4d5a5`), and CI now installs the v0.0.25 Linux and Windows toolchains.
+- **Model tests:** added assertions for style-aware click curves and press scales, `click_fx_style` parsing/clamping/round-trip, and click style names/hints; 33 tests pass.
+- **Docs and packaging:** documented the five click styles, `click_fx_style`, BloodHeroUI Preferences, and Blood 0.0.25; About now reports `Blood + vendored ui + BloodHeroUI` and `MIT · BloodHeroUI Apache-2.0`; bumped version metadata to 1.6.0 across the package, runtime, packaging, and docs. Linux packages and the Windows ZIP/installer ship `BLOODHEROUI-LICENSE.txt` and `BLOODHEROUI-NOTICE.txt`, and packaging license metadata now declares `MIT AND Apache-2.0 AND ISC` (including Lucide/Feather attribution in the Debian copyright and NOTICE).
+
 ## [1.5.0] - 2026-12-26
 
 ### Fixed

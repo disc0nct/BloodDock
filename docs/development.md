@@ -2,7 +2,7 @@
 
 ## Environment
 
-The repository builds with the Blood toolchain and a local native dependency bundle. `dev-env.sh` currently points `DEPS` at `/home/silini/.local/blood-dock-deps`, exports `BLOOD_CC` as the bundled clang, and sets `LD_LIBRARY_PATH` for the vendored UI host/native libraries. Adjust `DEPS` if your dependencies are elsewhere.
+The repository builds with the Blood 0.0.25+ toolchain and a local native dependency bundle. `dev-env.sh` currently points `DEPS` at `/home/silini/.local/blood-dock-deps`, exports `BLOOD_CC` as the bundled clang, and sets `LD_LIBRARY_PATH` for the vendored UI host/native libraries. Adjust `DEPS` if your dependencies are elsewhere.
 
 ```sh
 source dev-env.sh
@@ -41,7 +41,8 @@ Run `./install.sh` to expose a source build in the desktop menu and `~/.local/bi
 - autostart desktop-entry generation and enabled-state parsing
 - hover-preview dwell timing, running-app eligibility, all-window grid layout/tile hit-testing, fade ramps, and four-edge card placement/clamping
 - `PreviewState`/`PreviewItem` reset behavior (including the minimized flag), snapshot urgent-flag parsing, and drag-to-reorder target clamping
-- new settings fields, parsing/clamping/round-trip, accent names/colors, opacity scaling, indicator style/color-mode names, and custom preview delay helpers
+- new settings fields, parsing/clamping/round-trip, accent names/colors, opacity scaling, indicator style/color-mode names, click-effect style names/hints, and custom preview delay helpers
+- click feedback animation curves: press compression, release lift/spring/glow/ring curves, style-aware scale mapping for Ripple/Glow/Spring/Tactile/Off
 - icon accent extraction (dominant green/orange, mixed dominance, grayscale/transparent/empty fallbacks, dark-color lifting) and accent-vs-icon indicator color selection
 - running icon-theme lookup candidates derived from window classes (dotted, `.desktop`, and `-bin`/`.bin` names)
 
@@ -77,7 +78,7 @@ Linux and Windows are co-equal targets. Run the parity gate locally before commi
 
 ```sh
 python tests/check_platform_parity.py
-# expected: PLATFORM_PARITY_OK version=1.5.0 ffi=31 backends=linux+windows ci=linux+windows
+# expected: PLATFORM_PARITY_OK version=1.6.0 ffi=31 backends=linux+windows ci=linux+windows
 ```
 
 It verifies that every `bd_*` FFI hook declared in `pub extern service X11Dock` is defined in both `native/dock_x11.c` and `native/dock_win.c`, that `package.blood` has matching Linux and Windows link targets with `-std=c23`, the shared `bd_*` symbol filter, and the Windows icon resource link/files, that version metadata in `package.blood`, `dock_runtime.blood`, `packaging/`, `docs/windows.md`, `docs/installation.md`, and `CHANGELOG.md` matches, and that CI runs check/test/lint/build/packaging plus both live smoke tests and this gate on Linux and Windows runners. Both CI jobs must pass on the same commit before tagging a release.
@@ -98,7 +99,7 @@ Useful checks in the virtual display: placement on all four edges, hide/show ani
 - Add the message to `Msg` in `main.blood`.
 - Handle it in `on()`; avoid doing native/IO work there unless needed.
 - For runner/native work, set a State flag in `on()` and process it in the post-turn loop in `main()`.
-- Declare repeating timers in `shell()` only while their feature is active (as with `autohide`, `anim`, the 50 ms `preview` tick used only while hovering or previewing, the 16 ms `preview_fx` fade tick, and the 120 ms `attention` pulse tick while an app is urgent) so idle turns stay cheap. The dock runner waits up to 1 s when idle; keep event-driven wakeups immediate and avoid unconditional per-poll native calls or redraws.
+- Declare repeating timers in `shell()` only while their feature is active (as with `autohide`, `anim`, the 16 ms `click_fx` tick while a click effect is playing, the 50 ms `preview` tick used only while hovering or previewing, the 16 ms `preview_fx` fade tick, and the 120 ms `attention` pulse tick while an app is urgent) so idle turns stay cheap. The dock runner waits up to 1 s when idle; keep event-driven wakeups immediate and avoid unconditional per-poll native calls or redraws.
 
 ## Native helper changes
 
@@ -138,6 +139,10 @@ bash tests/linux_smoke.sh ./BloodDock
 ```
 
 Packaging needs `dpkg-deb` and `rpmbuild`; `patchelf` is optional but recommended to set `RUNPATH=$ORIGIN`.
+
+### Vendored BloodHeroUI
+
+Preferences uses vendored BloodHeroUI v0.2.0 workspace packages under `vendor/hero.core`, `vendor/hero.theme`, and `vendor/hero`; keep their `LICENSE` and `NOTICE` files. `vendor/ui` is a patched fork of an older Blood `ui`, so compatibility shims live there (`Direction`, `probe_enter`, `View.rtl`, `View.describe_heading`, `Font` line/spacing fields + `block_height`, `Style.scale`, and `ui.motion`-typed transitions). If you update BloodHeroUI or `vendor/ui`, re-run `blood pkg lock`, `blood check blooddock.main`, `blood test dock_model_tests.blood`, and `blood lint` before releasing. The workspace deliberately omits HeroUI's textarea module and its external `motion`/`ui.doc` package requirements; keep that in mind when syncing upstream files.
 
 Before publishing:
 

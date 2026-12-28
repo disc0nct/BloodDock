@@ -44,6 +44,7 @@ Plain `key=value` lines. Unknown keys and malformed numeric values are ignored; 
 | `show_indicators` | `true` | `true` / `false` | Draw running/active indicators |
 | `indicator_style` | `0` | `0` Dots, `1` Pills, `2` Bars, `3` Rings, `4` Squares, `5` Diamond | Running/active indicator shape |
 | `indicator_color_mode` | `0` | `0` Accent, `1` App icon | Indicator color source: the selected/theme accent, or each app icon's dominant saturated color (accent fallback for monochrome/missing icons) |
+| `click_fx_style` | `0` | `0` Ripple, `1` Glow, `2` Spring, `3` Tactile, `4` Off | Press and release click feedback style for dock icons; `Off` disables the feedback without changing click actions |
 | `show_separator` | `true` | `true` / `false` | Draw the hairline (and its gap) between pinned and running-only apps |
 | `minimize_on_click` | `true` | `true` / `false` | Clicking the active app minimizes its windows |
 | `auto_hide` | `false` | `true` / `false` | Full off-screen auto-hide until edge touch |
@@ -82,6 +83,7 @@ opacity_pct=90
 show_indicators=true
 indicator_style=1
 indicator_color_mode=0
+click_fx_style=0
 show_separator=true
 minimize_on_click=true
 auto_hide=false
@@ -130,5 +132,5 @@ You can remove the file manually to fully delete the autostart entry. BloodDock 
 
 - Preferences changes apply immediately and save automatically.
 - Manually edited `apps.conf` or `settings.conf` files are loaded when BloodDock starts; restart BloodDock after editing.
-- `Preferences → Reset to defaults` restores default settings (including `accent_id=0`, `opacity_pct=100`, `indicator_style=0`, `indicator_color_mode=0`, `show_separator=true`, `show_previews=true`, `preview_delay_ms=350`, `show_unpinned=true`, `dock_size=4`, `auto_adjust=true`, `update_auto_check=true`) and turns off start at login. Pinned apps are kept.
+- `Preferences → Reset to defaults` restores default settings (including `accent_id=0`, `opacity_pct=100`, `indicator_style=0`, `indicator_color_mode=0`, `click_fx_style=0`, `show_separator=true`, `show_previews=true`, `preview_delay_ms=350`, `show_unpinned=true`, `dock_size=4`, `auto_adjust=true`, `update_auto_check=true`) and turns off start at login. Pinned apps are kept.
 - Hover previews stay interactive when `auto_hide` or `smart_hide` is enabled: while the preview card is open or hovered the dock remains visible, and moving the pointer from the dock icon onto the card keeps both open until focus or dismissal.

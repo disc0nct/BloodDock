@@ -33,7 +33,7 @@ Packages install:
 - `libwgpu_native.so` beside the binary
 - desktop entry and AppStream metainfo
 - BloodDock icons in standard hicolor sizes (16 to 512 px)
-- README, CHANGELOG, LICENSE, and this documentation directory under `/usr/share/doc/blooddock`
+- README, CHANGELOG, LICENSE, `BLOODHEROUI-LICENSE.txt` / `BLOODHEROUI-NOTICE.txt` (Apache-2.0 / ISC / MIT attributions for vendored BloodHeroUI), and this documentation directory under `/usr/share/doc/blooddock`
 
 Start BloodDock from the application menu or run:
 
@@ -59,7 +59,7 @@ User configuration in `~/.config/blooddock` is left untouched. On Windows, run `
 ### Prerequisites
 
 - Linux with X11 development headers (`libx11`, `libxext`)
-- The Blood toolchain available as `blood`
+- The Blood toolchain available as `blood` (Blood 0.0.25 or newer; CI installs v0.0.25)
 - Native dependencies for the vendored UI host and `libwgpu_native.so`
 - `clang` (used by the checked-in `dev-env.sh` for C compilation)
 - Optional: `rsvg-convert` (for example `librsvg2-bin`) to rasterize SVG-only icon themes; PNG icon lookup works without it
@@ -121,4 +121,4 @@ Artifacts are written to `dist/`:
 - `blooddock-<version>-<release>.x86_64.rpm`
 - `SHA256SUMS`
 
-`VERSION` and `RELEASE` environment variables override the defaults (`1.5.0` and `1`). `BLOODDOCK_BIN` overrides the release binary path and `WGPU_LIB` overrides the bundled `libwgpu_native.so`.
+`VERSION` and `RELEASE` environment variables override the defaults (`1.6.0` and `1`). `BLOODDOCK_BIN` overrides the release binary path and `WGPU_LIB` overrides the bundled `libwgpu_native.so`.

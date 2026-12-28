@@ -75,6 +75,7 @@ Get-Content "$env:APPDATA\blooddock\blooddock.log" -Tail 40
 - Manual edits to `settings.conf` or `apps.conf` require restarting BloodDock.
 - Out-of-range values are clamped on load; malformed values fall back to defaults.
 - **Reset to defaults** restores default settings and disables start at login.
+- **No feedback when clicking dock icons:** check **Preferences → Behavior → Clicks → Click effect**; **Off** disables press and click feedback while leaving launch, focus, and minimize actions active. The other styles (Ripple, Glow, Spring, Tactile) only animate while the click occurs.
 
 ### Vertical dock action strip looks clipped
 

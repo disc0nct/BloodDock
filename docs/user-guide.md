@@ -59,7 +59,7 @@ The strip closes automatically after about 14 seconds of inactivity.
 
 Open Preferences with **right-click → Settings**. The dock stays visible as a live preview while Preferences is open, even when auto-hide is enabled. Changes apply immediately and are saved automatically.
 
-Preferences uses a six-section sidebar: **Appearance**, **Behavior**, **Previews**, **Placements**, **Pinned Applications**, and **About**. Appearance and Placements share a live dock preview card at the top of the page that renders your current theme, style, accent, opacity, radius, padding, icons, running/active indicators and separator as you change them; the preview uses the real app icons, scales tiles and gaps with icon size, magnification and spacing, and refreshes when apps or running state change. The header shows the active section title and description; **Done** (or Escape) closes Preferences, and the footer keeps **Reset to defaults**.
+Preferences uses a six-section sidebar: **Appearance**, **Behavior**, **Previews**, **Placements**, **Pinned Applications**, and **About**, built with BloodHeroUI components on its dark BloodRed theme. Appearance and Placements share a live dock preview card at the top of the page that renders your current theme, style, accent, opacity, radius, padding, icons, running/active indicators and separator as you change them; the preview uses the real app icons, scales tiles and gaps with icon size, magnification and spacing, and refreshes when apps or running state change. The header shows the active section title and description; **Done** (or Escape) closes Preferences, and the footer keeps **Reset to defaults**.
 
 ### Appearance
 
@@ -94,6 +94,7 @@ Preferences uses a six-section sidebar: **Appearance**, **Behavior**, **Previews
   - **Current workspace only** — filters running-only apps and indicators to the active EWMH desktop on Linux or current virtual desktop (`IVirtualDesktopManager`) on Windows; sticky windows and pinned apps remain
   - **Start BloodDock at login** — create or remove an XDG autostart entry on Linux or a Startup `BloodDock.lnk` shortcut on Windows (removes legacy `BloodDock.cmd`)
 - **Clicks**
+  - **Click effect** — choose Ripple, Glow, Spring, Tactile, or Off for dock-icon press and release feedback; a line below the selector describes the selected style
   - **Minimize the active app on click** — toggle click-to-minimize behavior
 
 Auto-hide and intelligent auto-hide are mutually exclusive. Enabling one disables the other.
@@ -115,17 +116,17 @@ Left and Right docks stack icons vertically; Bottom and Top docks lay icons hori
 
 ### Pinned Applications
 
-- Header shows pinned and available counts
-- Use the **Search pinned and available apps** field to filter both lists by app name or id (case-insensitive); **Clear** restores the full lists
-- Review pinned apps and remove any except the last remaining pinned app
-- Reorder pinned apps with the **Up** and **Down** buttons (or drag a pinned icon on the dock)
-- Add any discovered launchable application (Start Menu shortcuts and packaged UWP/Microsoft Store apps on Windows)
+- Header shows pinned and available count chips
+- Use the **Search pinned and available apps** field to filter both lists by app name or id (case-insensitive); its clear button (or Escape) restores the full lists
+- Review pinned apps and remove any except the last remaining pinned app using the **Remove app** action; unmatched searches show an empty state explaining the list is filtered
+- Reorder pinned apps with the **Move up** and **Move down** icon actions (or drag a pinned icon on the dock)
+- Add any discovered launchable application (Start Menu shortcuts and packaged UWP/Microsoft Store apps on Windows) with its **Add** button
 
 The last pinned app is always kept so the dock remains recoverable. Pinned order is saved to `apps.conf`.
 
 ### About
 
-- **App information** — BloodDock name, tagline, description, version, active platform/backend, toolkit, license (MIT), and project repository
+- **App information** — BloodDock name, tagline, description, version, active platform/backend, toolkit (`Blood + vendored ui + BloodHeroUI`), license (`MIT · BloodHeroUI Apache-2.0`), and project repository
 - **Updates card** — moved here from Behavior:
   - **Current version** — displays the running BloodDock version
   - **Check for updates** — asks GitHub Releases for the latest release in the background
@@ -134,7 +135,7 @@ The last pinned app is always kept so the dock remains recoverable. Pinned order
 
 ### Reset to defaults
 
-The **Reset to defaults** button restores default appearance, accent, opacity, indicator style and color mode, separator, preview toggle/delay, unpinned-app visibility, placement, motion, auto-hide, workspace, size, and update-check settings, and disables start at login. Pinned applications are kept.
+The **Reset to defaults** button restores default appearance, accent, opacity, indicator style and color mode, click effect (Ripple), separator, preview toggle/delay, unpinned-app visibility, placement, motion, auto-hide, workspace, size, and update-check settings, and disables start at login. Pinned applications are kept.
 
 ## Motion styles
 
@@ -148,6 +149,20 @@ Hide/show motion slides the dock window itself along its placement edge. An anim
 | Instant | No animation; jumps directly between shown and hidden positions |
 
 Reversing direction mid-animation starts from the current visual offset instead of snapping. Animations work on all four edges and for both auto-hide modes. App tiles also fade/slide in with a spring when a new app appears and fade out when an app exits, independent of the dock hide/show style.
+
+## Click effects
+
+Press and release feedback for dock icons is controlled by **Preferences → Behavior → Clicks → Click effect** (`click_fx_style`). Pressing an icon gives a subtle compression; releasing plays the selected 340 ms release effect (unless set to **Off**):
+
+| Style | Feel |
+|---|---|
+| Ripple | Soft icon-colored bloom, one thin fading hairline ring, and a gentle lift |
+| Glow | Wider, brighter icon-colored bloom with a tiny lift; no ring |
+| Spring | Deeper press followed by a quick spring lift with a small damped overshoot and settle |
+| Tactile | Deeper press and a crisp lift on release; no glow or ring |
+| Off | No press or release feedback; click actions are unchanged |
+
+The selected effect applies to every dock icon regardless of whether the click launches, focuses, or minimizes the app. Bloom and ring colors follow each app's dominant icon color, falling back to the selected accent for monochrome or missing icons. Click timers only run while an effect is animating.
 
 ## Auto-hide behavior
 

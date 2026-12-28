@@ -212,11 +212,12 @@ test "settings defaults, parse and clamping round-trip" {
     assert d.icon_size == 48u64 && d.zoom_pct == 25u64 && d.spacing == 0u64 && d.radius == 16u64 && d.edge_margin == 4u64
     assert d.position == 0u8 && d.align == 1u8 && d.theme_id == 2u8 && d.style_id == 3u8
     assert d.accent_id == 0u8 && d.opacity_pct == 100u64 && d.indicator_style == 0u8 && d.indicator_color_mode == 0u8 && d.show_separator
+    assert d.click_fx_style == 0u8
     assert d.show_indicators && d.minimize_on_click && !d.auto_hide && !d.smart_hide
     assert d.anim_style == 0u8 && d.anim_ms == 220u64 && d.hide_delay_ms == 0u64 && d.edge_trigger == 3u64
     assert d.show_previews && d.preview_delay_ms == 350u64 && !d.workspace_only && d.show_unpinned
     assert d.dock_size == 4u64 && d.auto_adjust && d.update_auto_check
-    let parsed = parse_settings("# prefs\nicon_size=999\nzoom_pct=999\nspacing=5\nradius=30\nedge_margin=10\nposition=2\nalign=2\ntheme_id=9\nstyle_id=9\naccent_id=9\nopacity_pct=10\nshow_indicators=false\nindicator_style=9\nindicator_color_mode=9\nshow_separator=false\nminimize_on_click=false\nauto_hide=true\nsmart_hide=true\nanim_style=9\nanim_ms=999\nhide_delay_ms=9999\nedge_trigger=0\nshow_previews=false\npreview_delay_ms=9999\nworkspace_only=true\nshow_unpinned=false\ndock_size=99\nauto_adjust=false\nupdate_auto_check=false\nunknown=1\n")
+    let parsed = parse_settings("# prefs\nicon_size=999\nzoom_pct=999\nspacing=5\nradius=30\nedge_margin=10\nposition=2\nalign=2\ntheme_id=9\nstyle_id=9\naccent_id=9\nopacity_pct=10\nshow_indicators=false\nindicator_style=9\nindicator_color_mode=9\nclick_fx_style=9\nshow_separator=false\nminimize_on_click=false\nauto_hide=true\nsmart_hide=true\nanim_style=9\nanim_ms=999\nhide_delay_ms=9999\nedge_trigger=0\nshow_previews=false\npreview_delay_ms=9999\nworkspace_only=true\nshow_unpinned=false\ndock_size=99\nauto_adjust=false\nupdate_auto_check=false\nunknown=1\n")
     assert parsed.icon_size == 56u64
     assert parsed.zoom_pct == 60u64
     assert parsed.spacing == 5u64
@@ -224,6 +225,9 @@ test "settings defaults, parse and clamping round-trip" {
     assert parsed.edge_margin == 10u64
     assert parsed.position == 2u8 && parsed.align == 2u8 && parsed.theme_id == 2u8 && parsed.style_id == 3u8
     assert parsed.accent_id == 6u8 && parsed.opacity_pct == 40u64 && parsed.indicator_style == 5u8 && parsed.indicator_color_mode == 1u8 && !parsed.show_separator
+    assert parsed.click_fx_style == 4u8
+    assert parse_settings("click_fx_style=3\n").click_fx_style == 3u8
+    assert parse_settings("click_fx_style=bad\n").click_fx_style == 0u8
     assert !parsed.show_indicators && !parsed.minimize_on_click && parsed.smart_hide && !parsed.auto_hide
     assert parsed.anim_style == 3u8 && parsed.anim_ms == 400u64 && parsed.hide_delay_ms == 1200u64 && parsed.edge_trigger == 1u64
     assert !parsed.show_previews && parsed.preview_delay_ms == 1200u64 && parsed.workspace_only && !parsed.show_unpinned
@@ -241,6 +245,11 @@ test "customization helpers: accents, opacity and preview delay" {
     assert indicator_style_name(2u8) == "Bars" && indicator_style_name(3u8) == "Rings"
     assert indicator_style_name(4u8) == "Squares" && indicator_style_name(5u8) == "Diamond"
     assert indicator_color_mode_name(0u8) == "Accent" && indicator_color_mode_name(1u8) == "App icon"
+    assert click_fx_style_name(0u8) == "Ripple" && click_fx_style_name(1u8) == "Glow"
+    assert click_fx_style_name(2u8) == "Spring" && click_fx_style_name(3u8) == "Tactile" && click_fx_style_name(4u8) == "Off"
+    assert click_fx_style_hint(0u8) != click_fx_style_hint(1u8)
+    assert click_fx_style_hint(2u8) != click_fx_style_hint(3u8)
+    assert click_fx_style_hint(4u8).contains("disabled")
     assert accent_color_for(2u8, 0u8) == accent_color(2u8)
     assert accent_color_for(1u8, 0u8) == accent_color(1u8)
     assert accent_color_for(2u8, 1u8) != accent_color_for(2u8, 2u8)
@@ -317,6 +326,41 @@ test "icon accent extraction and indicator color modes" {
     assert Settings { indicator_color_mode: 1u8 }.indicator_running(g) != Settings {}.indicator_running(g)
     assert Settings {}.indicator_running(g) == dot_running_color(2u8)
     assert Settings { accent_id: 4u8 }.indicator_running(0u32) != dot_running_color(2u8)
+    assert Settings {}.click_fx_base(g) == icon_indicator_color(g)
+    assert Settings { indicator_color_mode: 0u8, accent_id: 2u8 }.click_fx_base(g) == icon_indicator_color(g)
+    assert Settings {}.click_fx_base(0u32) == Settings {}.accent()
+    assert Settings { accent_id: 4u8 }.click_fx_base(0u32) == Settings { accent_id: 4u8 }.accent()
+}
+
+test "click feedback animation curves" {
+    assert click_fx_progress(0.0) == 0.0
+    assert click_fx_progress(CLICK_FX_DURATION_MS.to_f32()) == 1.0
+    assert click_fx_progress(9999.0) == 1.0
+    assert click_fx_progress(-5.0) == 0.0
+    assert click_fx_ease(0.0) == 0.0 && click_fx_ease(1.0) == 1.0
+    assert click_fx_ease(0.5) > 0.5
+    assert press_feedback_scale(0.0) == 1.0
+    assert press_feedback_scale(1.0) > 0.93 && press_feedback_scale(1.0) < 0.94
+    assert press_feedback_scale(1.1) < press_feedback_scale(1.0)
+    assert click_fx_lift_scale(0.0) == 1.0 && click_fx_lift_scale(1.0) == 1.0
+    assert click_fx_lift_scale(0.35) > 1.01 && click_fx_lift_scale(0.35) < 1.02
+    assert click_fx_lift_scale(0.7) > 1.0
+    assert click_fx_ring_alpha(0.0) > click_fx_ring_alpha(0.5)
+    assert click_fx_ring_alpha(0.5) > click_fx_ring_alpha(1.0)
+    assert click_fx_ring_alpha(1.0) == 0.0
+    assert click_fx_glow_alpha(0.0) > click_fx_glow_alpha(0.5)
+    assert click_fx_glow_alpha(1.0) == 0.0
+    assert click_fx_spring_scale(0.0) == 1.0 && click_fx_spring_scale(1.0) == 1.0
+    assert click_fx_spring_scale(0.1) > 1.0
+    assert click_fx_spring_scale(0.5) < 1.0
+    assert click_fx_scale_for(0u8, 0.35) == click_fx_lift_scale(0.35)
+    assert click_fx_scale_for(3u8, 0.35) == click_fx_lift_scale(0.35)
+    assert click_fx_scale_for(1u8, 0.35) < click_fx_scale_for(0u8, 0.35)
+    assert click_fx_scale_for(2u8, 0.1) > 1.0
+    assert click_fx_scale_for(4u8, 0.35) == 1.0
+    assert press_feedback_scale_for(4u8, 1.0) == 1.0
+    assert press_feedback_scale_for(0u8, 1.0) > press_feedback_scale_for(3u8, 1.0)
+    assert press_feedback_scale_for(2u8, 1.0) == press_feedback_scale_for(3u8, 1.0)
 }
 
 test "autostart desktop entry content and state" {

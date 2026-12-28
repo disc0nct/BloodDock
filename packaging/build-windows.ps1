@@ -2,7 +2,7 @@
 # Run from PowerShell 7 or Windows PowerShell 5.1 in the repository root:
 #   powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1
 param(
-    [string]$Version = "1.5.0",
+    [string]$Version = "1.6.0",
     [string]$Blood = "blood",
     [string]$Dist = "dist"
 )
@@ -36,6 +36,8 @@ Copy-Item -Recurse (Join-Path $Root "docs") (Join-Path $stage "docs")
 foreach ($f in @("README.md", "CHANGELOG.md", "LICENSE")) {
     Copy-Item (Join-Path $Root $f) (Join-Path $stage $f)
 }
+Copy-Item (Join-Path $Root "vendor\hero\LICENSE") (Join-Path $stage "BLOODHEROUI-LICENSE.txt")
+Copy-Item (Join-Path $Root "vendor\hero\NOTICE") (Join-Path $stage "BLOODHEROUI-NOTICE.txt")
 Copy-Item (Join-Path $PSScriptRoot "install-windows.ps1") (Join-Path $stage "install-windows.ps1")
 Set-Content -Path (Join-Path $stage "version.txt") -Value $Version -Encoding Ascii
 
