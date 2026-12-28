@@ -142,7 +142,7 @@ ps -o pid,pcpu,pmem,etime,args -p "$(pgrep -x BloodDock | head -1)"
 
 ## Updates
 
-The update controls live in **Preferences → About → Updates** (current version, **Check for updates**, **Install update**, and **Check for updates on startup**).
+The update controls live in **Preferences → About → Updates** (current version, **Latest release**, **Check for updates**, **Install update**, **Relaunch BloodDock**, the progress panel, **What's New**, and **Check for updates on startup**).
 
 ### Update check fails
 
@@ -153,8 +153,8 @@ The update controls live in **Preferences → About → Updates** (current versi
 
 ### Install update fails
 
-- **Linux:** installation uses `pkexec`, so a polkit authentication dialog is required and the system package manager (`apt-get`/`dpkg`, or `dnf`/`yum`/`zypper`) must exist. Checksum mismatches abort before installation; the downloaded package and `SHA256SUMS` are verified with `sha256sum -c` inside the config directory. Details are written to `~/.config/blooddock/update-install.log` and a short reason to `update-install.error`; the Updates card shows the error reason. On success BloodDock schedules a relaunch through its launcher after about one second; if the launcher is missing, restart BloodDock manually.
-- **Windows:** the hidden `update-install.ps1` helper downloads the portable ZIP and `SHA256SUMS` into a temporary folder, verifies SHA-256 with `Get-FileHash`, extracts the ZIP, waits up to 45 s for the running dock to exit, replaces the install folder files, and starts `BloodDock.exe`. Failures are written to `%APPDATA%\blooddock\update-install.error` and `update-install.log`; the Updates card shows the short error reason.
+- **Linux:** installation uses `pkexec`, so a polkit authentication dialog is required and the system package manager (`apt-get`/`dpkg`, or `dnf`/`yum`/`zypper`) must exist. Checksum mismatches abort before installation; the downloaded package and `SHA256SUMS` are verified with `sha256sum -c` inside the config directory. Details are written to `~/.config/blooddock/update-install.log` and a short reason to `update-install.error`; the Updates card shows the error reason. On success the Updates card shows **Installed and verified** with a **Relaunch BloodDock** button; clicking it exits BloodDock and schedules the detached launcher restart after about two seconds. If the launcher is missing, restart BloodDock manually.
+- **Windows:** the hidden `update-install.ps1` helper streams the portable ZIP and `SHA256SUMS` into a temporary folder while reporting progress, verifies SHA-256 with `Get-FileHash`, extracts the ZIP, and writes `ready` plus `update-install.rc=0`. It then waits without a timeout for BloodDock to exit: click **Relaunch BloodDock**, after which the helper replaces the install folder files and starts the new `BloodDock.exe`. Failures are written to `%APPDATA%\blooddock\update-install.error` and `update-install.log`; the Updates card shows the short error reason.
 - If the release does not contain the expected platform assets plus `SHA256SUMS`, the updater reports that no downloadable package is available.
 
 ## Build and packaging problems

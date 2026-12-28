@@ -568,6 +568,21 @@ test "release notes parsing and What's New highlights" {
     let intro_clean = release_highlights(with_intro)
     assert intro_clean.len() == 1u64
     assert intro_clean[0] == "Settings scrollbar"
+    let headings = "## Release Highlights\n- Faster updates\n- *Fixed* crash\n- Keep click_fx_style names\n## Installation\n- Run the installer\n## Release Notes\n- Notes stay visible\n"
+    let kept = release_highlights(headings)
+    assert kept.len() == 5u64
+    assert kept[0] == "Faster updates"
+    assert kept[1] == "Fixed crash"
+    assert kept[2] == "Keep click_fx_style names"
+    assert kept[3] == "Run the installer"
+    assert kept[4] == "Notes stay visible"
+    let null_body = "{\"tag_name\":\"v1.8.0\",\"body\":null,\"assets\":[{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"https://example.test/v1.8.0/SHA256SUMS\"},{\"name\":\"BloodDock-1.8.0-windows-x64.zip\",\"browser_download_url\":\"https://example.test/v1.8.0/BloodDock-1.8.0-windows-x64.zip\"}]}"
+    if parse_release_info(null_body) is .Some(rel) {
+        assert rel.notes == ""
+        assert release_highlights(rel.notes).len() == 0u64
+    } else {
+        assert false
+    }
     let paragraph_only = "A focused release with only prose.\n\nSecond paragraph.\n"
     let prose = release_highlights(paragraph_only)
     assert prose.len() == 2u64

@@ -848,8 +848,12 @@ fn json_string_field(text: str, key: str) -> Option<str> {
     let rest = text[at + needle.len..]
     let colon = try { rest.find(":")? } catch { NotFound {} => return .None }
     let after = rest[colon + 1u64..]
-    let q1 = try { after.find("\"")? } catch { NotFound {} => return .None }
-    let (value, _) = json_string_at(after, q1) ?? return .None
+    let ws = 0u64
+    while ws < after.len && (after.byte(ws) == 32u8 || after.byte(ws) == 9u8 || after.byte(ws) == 10u8 || after.byte(ws) == 13u8) {
+        ws += 1u64
+    }
+    if ws >= after.len || after.byte(ws) != 34u8 { return .None }
+    let (value, _) = json_string_at(after, ws) ?? return .None
     .Some(value)
 }
 
@@ -910,14 +914,14 @@ fn release_heading_text(raw: str) -> str {
 
 fn release_meta_section(low: str) -> bool {
     low.starts_with("test") || low.starts_with("verif") || low.starts_with("docs")
-        || low.starts_with("doc ") || low.starts_with("documentation")
-        || low.starts_with("packag") || low.starts_with("ci ") || low.starts_with("ci:")
-        || low.starts_with("build") || low.starts_with("release") || low.starts_with("internal")
-        || low.starts_with("tooling") || low.starts_with("changelog")
-        || low.starts_with("upgrade") || low.starts_with("install")
-        || low.starts_with("download") || low.starts_with("assets")
-        || low.starts_with("checksum") || low.starts_with("limitation")
-        || low.starts_with("known issue")
+        || low.starts_with("documentation") || low.starts_with("packag")
+        || low.starts_with("ci ") || low.starts_with("ci:") || low.starts_with("ci/")
+        || low.starts_with("build and ") || low.starts_with("build script") || low.starts_with("build tool")
+        || low.starts_with("release metadata") || low.starts_with("version metadata")
+        || low.starts_with("internal") || low.starts_with("tooling") || low.starts_with("changelog")
+        || low.starts_with("upgrade") || low == "downloads" || low == "download"
+        || low.starts_with("assets") || low.starts_with("checksum")
+        || low.starts_with("limitation") || low.starts_with("known issue")
         || low.contains(" tests") || low.contains(" verification")
 }
 
@@ -957,7 +961,7 @@ fn release_highlight_line(raw: str, list_only: bool) -> str {
     if list_only && !is_list { return "" }
     if body.starts_with("Full Changelog") { return "" }
     if release_meta_line(body.ascii_lower_str()) { return "" }
-    let plain = body.replace("**", "").replace("__", "").replace("`", "")
+    let plain = body.replace("**", "").replace("__", "").replace("`", "").replace("*", "")
     let cleaned = ""
     let i = 0u64
     while i < plain.len {

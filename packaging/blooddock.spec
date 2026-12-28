@@ -1,5 +1,5 @@
 Name:           blooddock
-Version:        1.7.0
+Version:        1.7.1
 Release:        1
 Summary:        Sleek application dock built in Blood
 License:        MIT AND Apache-2.0 AND ISC
@@ -74,6 +74,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
+* Mon Dec 28 2026 disc0nct <disc0nect@users.noreply.github.com> - 1.7.1-1
+- Fix What's New null/absent release notes parsing, heading preservation, and emphasis cleanup; route scrollbar input through overlay-aware scroll picking and skip non-draggable tiny tracks; report wget Content-Length progress and Windows preparing state; keep warm-frame scrollbar buffers preallocated.
+
 * Mon Dec 28 2026 disc0nct <disc0nect@users.noreply.github.com> - 1.7.0-1
 - Add a themed draggable Settings scrollbar, animated download/verify/install update progress, an explicit Relaunch BloodDock action after verified installs, and a What's New card from GitHub release notes.
 

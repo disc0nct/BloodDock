@@ -78,12 +78,12 @@ Linux and Windows are co-equal targets. Run the parity gate locally before commi
 
 ```sh
 python tests/check_platform_parity.py
-# expected: PLATFORM_PARITY_OK version=1.7.0 ffi=31 backends=linux+windows ci=linux+windows
+# expected: PLATFORM_PARITY_OK version=1.7.1 ffi=31 backends=linux+windows ci=linux+windows
 ```
 
 It verifies that every `bd_*` FFI hook declared in `pub extern service X11Dock` is defined in both `native/dock_x11.c` and `native/dock_win.c`, that `package.blood` has matching Linux and Windows link targets with `-std=c23`, the shared `bd_*` symbol filter, and the Windows icon resource link/files, that version metadata in `package.blood`, `dock_runtime.blood`, `packaging/`, `docs/windows.md`, `docs/installation.md`, and `CHANGELOG.md` matches, and that CI runs check/test/lint/build/packaging plus both live smoke tests and this gate on Linux and Windows runners. Both CI jobs must pass on the same commit before tagging a release.
 
-Useful checks in the virtual display: placement on all four edges, hide/show animation progress and overshoot, auto-hide delay and trigger widths, vertical action strip width (`144 px` when open), workspace filtering across EWMH desktops, dock-size/auto-fit geometry, Preferences live preview and pinned-app search, hover-preview dwell/all-window grid/card placement across all four edges/click-to-focus/click-away dismiss, and updater check/download flow against a local fixture server with a fake `pkexec` in `PATH` (including Downloading → Verifying → Installing progress, explicit Relaunch, and What's New highlights).
+Manual checks beyond the automated smoke suite (the smoke tests do not open Settings or drive the updater UI) in the virtual display: placement on all four edges, hide/show animation progress and overshoot, auto-hide delay and trigger widths, vertical action strip width (`144 px` when open), workspace filtering across EWMH desktops, dock-size/auto-fit geometry, Preferences live preview and pinned-app search, Settings scrollbar drag/track click/wheel and scroll reset, hover-preview dwell/all-window grid/card placement across all four edges/click-to-focus/click-away dismiss, and updater check/download flow against a local fixture server with a fake `pkexec` in `PATH` (including Downloading → Verifying → Installing progress, explicit Relaunch, and What's New highlights).
 
 ## Adding a setting
 

@@ -2445,6 +2445,7 @@ static const char *WIN_UPDATE_INSTALL_SCRIPT =
     "}\n"
     "try {\n"
     "  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12\n"
+    "  Set-UpdateProgress 'preparing' 2 'Preparing update download'\n"
     "  $pkgUrl = ([IO.File]::ReadAllText((Join-Path $dir 'update-package.url'))).Trim()\n"
     "  $sumsUrl = ([IO.File]::ReadAllText((Join-Path $dir 'update-sums.url'))).Trim()\n"
     "  $kind = ([IO.File]::ReadAllText((Join-Path $dir 'update-kind'))).Trim()\n"

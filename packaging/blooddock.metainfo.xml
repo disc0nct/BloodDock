@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.7.1" date="2026-12-28">
+      <description>
+        <p>Hardens the 1.7.0 What's New notes parser and Settings scrollbar edge cases, adds Linux wget progress totals and the Windows preparing phase, and tightens warm-frame scrollbar reservations.</p>
+      </description>
+    </release>
     <release version="1.7.0" date="2026-12-28">
       <description>
         <p>Adds a visible theme-matched Settings scrollbar, animated download/verify/install update progress, an explicit Relaunch BloodDock button once an update is installed and verified, and a What's New card sourced from GitHub release notes.</p>

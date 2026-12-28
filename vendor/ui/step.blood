@@ -2423,20 +2423,23 @@ fn InputDriver.begin_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
     InputDriver.begin_input_with_meta(mut w, ev, serial, default_input_meta(ev, now_ns))
 }
 
-/// Topmost visible scrollbar whose pointer target contains `(x, y)`.
+/// Topmost admitted scroll container's scrollbar whose pointer target contains `(x, y)`.
+/// Picking through `Scene.pick(.Scroll, ...)` respects modal overlays, blockers, and routes.
 fn scrollbar_under<Msg>(w: ui.Scene<Msg>, x: f32, y: f32) -> Option<ui.engine.ScrollBarGeom> {
+    let picked = w.pick(.Scroll, x, y) ?? return .None
+    let key = picked.target.owner.key
     let shown = w.slab.shown
-    let found: Option<ui.engine.ScrollBarGeom> = .None
     for i in 0..shown.scrollbars.len() {
         let sb = shown.scrollbars[i]
+        if sb.key != key { continue }
         let node = sb.node.to_u64()
         if node >= shown.presented.len() || node >= shown.alpha.len() { continue }
         if !(shown.alpha[node] > 0.0) || !ui.Rect.contains(sb.hit, x, y) { continue }
         let clip = shown.clip[node]
         if !ui.engine.is_no_clip(clip) && !ui.Rect.contains(clip, x, y) { continue }
-        found = .Some(sb)
+        return .Some(sb)
     }
-    found
+    .None
 }
 
 /// Maps a pointer y during a scrollbar drag to the scroll view's target offset.
@@ -2457,6 +2460,7 @@ fn scrollbar_drag_begin<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
     let sb = scrollbar_under(w, x, y) ?? return false
     let thumb_h = sb.thumb.h
     let travel = std.f32.max(0.0, sb.track.h - thumb_h)
+    if !(travel > 0.5) || !(sb.most > 0.0) { return false }
     let on_thumb = ui.Rect.contains(sb.thumb, x, y)
     let grab = if on_thumb { y - sb.thumb.y } else { thumb_h * 0.5 }
     let sd = ui.engine.ScrollDrag { key: sb.key, grab: grab, track_y: sb.track.y, travel: travel, most: sb.most }
