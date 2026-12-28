@@ -50,7 +50,9 @@ done
 %{_datadir}/applications/blooddock.desktop
 %{_datadir}/metainfo/blooddock.metainfo.xml
 %{_datadir}/icons/hicolor/*/apps/blooddock.png
-%license %{_datadir}/doc/blooddock/LICENSE %{_datadir}/doc/blooddock/BLOODHEROUI-LICENSE.txt %{_datadir}/doc/blooddock/BLOODHEROUI-NOTICE.txt
+%license %{_datadir}/doc/blooddock/LICENSE
+%license %{_datadir}/doc/blooddock/BLOODHEROUI-LICENSE.txt
+%license %{_datadir}/doc/blooddock/BLOODHEROUI-NOTICE.txt
 %doc %{_datadir}/doc/blooddock/README.md
 %doc %{_datadir}/doc/blooddock/CHANGELOG.md
 %doc %{_datadir}/doc/blooddock/docs/*
