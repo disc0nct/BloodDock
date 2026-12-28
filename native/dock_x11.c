@@ -1436,17 +1436,25 @@ int bd_update_check_start(void) {
 /// Reads package URL, SUMS URL, and package kind from files in the config dir.
 /// Writes status to update-install.rc and details to update-install.log / update-install.error.
 int bd_update_install_start(void) {
-    char dir[PATH_MAX], rc[PATH_MAX], err[PATH_MAX], logf[PATH_MAX];
+    char dir[PATH_MAX], rc[PATH_MAX], err[PATH_MAX], logf[PATH_MAX], prog[PATH_MAX];
     bd_update_dir(dir, sizeof dir);
     mkdir(dir, 0700);
     snprintf(rc, sizeof rc, "%s/update-install.rc", dir);
     snprintf(err, sizeof err, "%s/update-install.error", dir);
     snprintf(logf, sizeof logf, "%s/update-install.log", dir);
+    snprintf(prog, sizeof prog, "%s/update-progress", dir);
     unlink(rc);
     unlink(err);
+    unlink(prog);
+    snprintf(prog, sizeof prog, "%s/update-progress.tmp", dir);
+    unlink(prog);
     const char *script =
         "exec >> \"$BD_UPDATE_DIR/update-install.log\" 2>&1\n"
-        "fail() { printf '%s\\n' \"$1\" > \"$BD_UPDATE_DIR/update-install.error\"; printf '1\\n' > \"$BD_UPDATE_DIR/update-install.rc\"; exit 1; }\n"
+        "PROGRESS=\"$BD_UPDATE_DIR/update-progress\"\n"
+        "rm -f \"$PROGRESS\" \"$PROGRESS.tmp\"\n"
+        "progress() { printf 'phase=%s\\npercent=%s\\ndetail=%s\\n' \"$1\" \"$2\" \"$3\" > \"$PROGRESS.tmp\" 2>/dev/null && mv -f \"$PROGRESS.tmp\" \"$PROGRESS\" 2>/dev/null || :; }\n"
+        "fail() { progress failed 0 \"$1\"; printf '%s\\n' \"$1\" > \"$BD_UPDATE_DIR/update-install.error\"; printf '1\\n' > \"$BD_UPDATE_DIR/update-install.rc\"; exit 1; }\n"
+        "progress preparing 2 \"Preparing update download\"\n"
         "PKG_URL=$(cat \"$BD_UPDATE_DIR/update-package.url\" 2>/dev/null)\n"
         "SUMS_URL=$(cat \"$BD_UPDATE_DIR/update-sums.url\" 2>/dev/null)\n"
         "KIND=$(cat \"$BD_UPDATE_DIR/update-kind\" 2>/dev/null)\n"
@@ -1454,19 +1462,48 @@ int bd_update_install_start(void) {
         "[ -n \"$SUMS_URL\" ] || fail \"missing checksum url\"\n"
         "NAME=${PKG_URL##*/}; NAME=${NAME%%\\?*}\n"
         "[ -n \"$NAME\" ] || fail \"missing package filename\"\n"
-        "PKG=\"$BD_UPDATE_DIR/$NAME\"; SUMS=\"$BD_UPDATE_DIR/SHA256SUMS\"\n"
-        "rm -f \"$PKG\" \"$SUMS\"\n"
+        "PKG=\"$BD_UPDATE_DIR/$NAME\"; PART=\"$PKG.part\"; SUMS=\"$BD_UPDATE_DIR/SHA256SUMS\"\n"
+        "rm -f \"$PKG\" \"$PART\" \"$SUMS\"\n"
+        "TOTAL=0\n"
         "if command -v curl >/dev/null 2>&1; then\n"
-        "  curl -fsSL --max-time 120 -o \"$PKG\" \"$PKG_URL\" || fail \"package download failed\"\n"
-        "  curl -fsSL --max-time 20 -o \"$SUMS\" \"$SUMS_URL\" || fail \"checksum download failed\"\n"
+        "  TOTAL=$(curl -fsSIL --max-time 20 \"$PKG_URL\" 2>/dev/null | tr -d '\\r' | awk 'BEGIN{IGNORECASE=1} /^content-length:/{v=$2} END{print v+0}')\n"
+        "  curl -fsSL --max-time 300 -o \"$PART\" \"$PKG_URL\" &\n"
+        "  DL=$!\n"
         "elif command -v wget >/dev/null 2>&1; then\n"
-        "  wget -q -T 120 -O \"$PKG\" \"$PKG_URL\" || fail \"package download failed\"\n"
+        "  wget -q -T 300 -O \"$PART\" \"$PKG_URL\" &\n"
+        "  DL=$!\n"
+        "else fail \"curl/wget unavailable\"\n"
+        "fi\n"
+        "progress downloading 3 \"Starting download\"\n"
+        "while kill -0 \"$DL\" 2>/dev/null; do\n"
+        "  SIZE=$(wc -c < \"$PART\" 2>/dev/null | tr -d ' ')\n"
+        "  SIZE=${SIZE:-0}\n"
+        "  if [ \"${TOTAL:-0}\" -gt 0 ] 2>/dev/null; then\n"
+        "    PCT=$(( 4 + (SIZE * 74) / TOTAL ))\n"
+        "    [ \"$PCT\" -gt 78 ] && PCT=78\n"
+        "    MB=$(awk -v s=\"$SIZE\" -v t=\"$TOTAL\" 'BEGIN { printf \"%.1f of %.1f MB\", s/1048576, t/1048576 }')\n"
+        "    progress downloading \"$PCT\" \"$MB\"\n"
+        "  else\n"
+        "    MB=$(awk -v s=\"$SIZE\" 'BEGIN { printf \"%.1f MB downloaded\", s/1048576 }')\n"
+        "    progress downloading -1 \"$MB\"\n"
+        "  fi\n"
+        "  sleep 0.2\n"
+        "done\n"
+        "wait \"$DL\" || fail \"package download failed\"\n"
+        "progress verifying 82 \"Download complete - fetching SHA-256 checksum\"\n"
+        "if command -v curl >/dev/null 2>&1; then\n"
+        "  curl -fsSL --max-time 30 -o \"$SUMS\" \"$SUMS_URL\" || fail \"checksum download failed\"\n"
+        "elif command -v wget >/dev/null 2>&1; then\n"
         "  wget -q -T 20 -O \"$SUMS\" \"$SUMS_URL\" || fail \"checksum download failed\"\n"
         "else fail \"curl/wget unavailable\"\n"
         "fi\n"
+        "mv -f \"$PART\" \"$PKG\" || fail \"package download failed\"\n"
+        "progress verifying 86 \"Checking SHA-256 checksum\"\n"
+        "sleep 0.3\n"
         "LINE=$(awk -v n=\"$NAME\" '{ f=$2; sub(/^\\*/, \"\", f); if (f==n) { print $1 \"  \" n; exit } }' \"$SUMS\")\n"
         "[ -n \"$LINE\" ] || fail \"checksum entry missing\"\n"
         "( cd \"$BD_UPDATE_DIR\" && printf '%s\\n' \"$LINE\" | sha256sum -c - ) || fail \"checksum mismatch\"\n"
+        "progress installing 88 \"Checksum verified - installing update\"\n"
         "if [ \"$KIND\" = \"rpm\" ]; then\n"
         "  if command -v pkexec >/dev/null 2>&1 && command -v dnf >/dev/null 2>&1; then pkexec dnf install -y \"$PKG\" || fail \"install failed\"\n"
         "  elif command -v pkexec >/dev/null 2>&1 && command -v yum >/dev/null 2>&1; then pkexec yum install -y \"$PKG\" || fail \"install failed\"\n"
@@ -1479,6 +1516,7 @@ int bd_update_install_start(void) {
         "  else fail \"pkexec or deb package manager unavailable\"\n"
         "  fi\n"
         "fi\n"
+        "progress ready 100 \"Update installed and verified\"\n"
         "printf '0\\n' > \"$BD_UPDATE_DIR/update-install.rc\"\n";
     return bd_spawn_update_shell(script, dir);
 }

@@ -7,6 +7,10 @@ pub fn ink(c: hero.core.RgbaColor) -> ui.Color { ui.Color { r: c.r, g: c.g, b: c
 /// Resolve the appearance enum accepted by ui.kit widgets.
 pub fn kit(t: hero.theme.Theme) -> ui.tokens.Theme { if t.is_dark() { .Dark } else { .Light } }
 
+/// Whether full (non-reduced, non-instant) motion is enabled for this view, matching what
+/// HeroUI progress and spinner components use to gate canvas drift.
+pub fn motion_continuous<Msg>(v: ui.View<Msg>) -> bool { v.springs.pref == .Full }
+
 /// The seven-slot Blood palette. Subtle is a foreground fainter than muted, never a surface.
 pub fn ui_theme(t: hero.theme.Theme) -> ui.Theme {
     ui.Theme {

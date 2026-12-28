@@ -16,6 +16,28 @@ pub struct ReleaseInfo {
     pub rpm_url: str
     pub sums_url: str
     pub win_url: str
+    pub notes: str
+}
+
+/// Lifecycle phase reported by the native update installer.
+@derive(Copy, Eq, Show)
+pub enum UpdatePhase {
+    Idle
+    Preparing
+    Downloading
+    Verifying
+    Installing
+    Ready
+    Failed
+}
+
+/// Parsed `update-progress` snapshot. `fraction` is normalized to 0..1 and
+/// `indeterminate` is true when the helper could not determine a total size.
+pub struct UpdateProgress {
+    pub phase: UpdatePhase
+    pub fraction: f32
+    pub indeterminate: bool
+    pub detail: str
 }
 
 /// One application row from the Windows native helper.
@@ -759,6 +781,67 @@ pub fn version_newer(latest: str, current: str) -> bool {
     a.patch > b.patch
 }
 
+fn json_hex4(text: str, pos: u64) -> Option<u32> {
+    if pos + 4u64 > text.len { return .None }
+    let value: u32 = 0u32
+    for i in 0..4u64 {
+        let b = text.byte(pos + i)
+        let d: u32 = if b >= 48u8 && b <= 57u8 { (b - 48u8).to_u32() }
+            else if b >= 65u8 && b <= 70u8 { (b - 55u8).to_u32() }
+            else if b >= 97u8 && b <= 102u8 { (b - 87u8).to_u32() }
+            else { return .None }
+        value = (value << 4u32) | d
+    }
+    .Some(value)
+}
+
+/// Decodes a JSON string beginning at the quote at `start`, returning the value and the
+/// byte position just past the closing quote. Handles standard escapes and surrogate pairs.
+fn json_string_at(text: str, start: u64) -> Option<(str, u64)> {
+    if start >= text.len || text.byte(start) != 34u8 { return .None }
+    let out = ""
+    let i = start + 1u64
+    let seg = i
+    while i < text.len {
+        let b = text.byte(i)
+        if b == 34u8 || b == 92u8 {
+            if i > seg { out.push(text[seg..i].clone()) }
+            if b == 34u8 { return .Some((out, i + 1u64)) }
+            i += 1u64
+            if i >= text.len { return .None }
+            let esc = text.byte(i)
+            if esc == 110u8 { out.push("\n") }
+            else if esc == 114u8 { out.push("\r") }
+            else if esc == 116u8 { out.push("\t") }
+            else if esc == 98u8 { out.push_scalar(8u32) }
+            else if esc == 102u8 { out.push_scalar(12u32) }
+            else if esc == 117u8 {
+                let cp = json_hex4(text, i + 1u64) ?? return .None
+                let code = cp
+                let next = i + 5u64
+                if cp >= 0xD800u32 && cp <= 0xDBFFu32 && next + 5u64 < text.len
+                    && text.byte(next) == 92u8 && text.byte(next + 1u64) == 117u8 {
+                    if json_hex4(text, next + 2u64) is .Some(low) {
+                        if low >= 0xDC00u32 && low <= 0xDFFFu32 {
+                            code = 0x10000u32 + ((cp - 0xD800u32) << 10u32) + (low - 0xDC00u32)
+                            next += 6u64
+                        }
+                    }
+                }
+                if code <= 0x10FFFFu32 { out.push_scalar(code) }
+                i = next
+                seg = i
+                continue
+            } else { out.push_scalar(esc.to_u32()) }
+            i += 1u64
+            seg = i
+        } else {
+            i += 1u64
+        }
+    }
+    .None
+}
+
 fn json_string_field(text: str, key: str) -> Option<str> {
     let needle = "\"${key}\""
     let at = try { text.find(needle)? } catch { NotFound {} => return .None }
@@ -766,9 +849,8 @@ fn json_string_field(text: str, key: str) -> Option<str> {
     let colon = try { rest.find(":")? } catch { NotFound {} => return .None }
     let after = rest[colon + 1u64..]
     let q1 = try { after.find("\"")? } catch { NotFound {} => return .None }
-    let val = after[q1 + 1u64..]
-    let q2 = try { val.find("\"")? } catch { NotFound {} => return .None }
-    .Some(val[0..q2].clone())
+    let (value, _) = json_string_at(after, q1) ?? return .None
+    .Some(value)
 }
 
 fn json_urls(json: str, key: str) -> Vec<str> {
@@ -815,7 +897,170 @@ pub fn parse_release_info(json: str) -> Option<ReleaseInfo> {
     }
     if sums_url.len == 0u64 { return .None }
     if deb_url.len == 0u64 && rpm_url.len == 0u64 && win_url.len == 0u64 { return .None }
-    .Some(ReleaseInfo { version: version, tag: tag, deb_url: deb_url, rpm_url: rpm_url, sums_url: sums_url, win_url: win_url })
+    let notes = json_string_field(json, "body") ?? ""
+    .Some(ReleaseInfo { version: version, tag: tag, deb_url: deb_url, rpm_url: rpm_url, sums_url: sums_url, win_url: win_url, notes: notes })
+}
+
+fn release_heading_text(raw: str) -> str {
+    let h = raw.trim()
+    let i = 0u64
+    while i < h.len && h.byte(i) == 35u8 { i += 1u64 }
+    h[i..h.len].trim()
+}
+
+fn release_meta_section(low: str) -> bool {
+    low.starts_with("test") || low.starts_with("verif") || low.starts_with("docs")
+        || low.starts_with("doc ") || low.starts_with("documentation")
+        || low.starts_with("packag") || low.starts_with("ci ") || low.starts_with("ci:")
+        || low.starts_with("build") || low.starts_with("release") || low.starts_with("internal")
+        || low.starts_with("tooling") || low.starts_with("changelog")
+        || low.starts_with("upgrade") || low.starts_with("install")
+        || low.starts_with("download") || low.starts_with("assets")
+        || low.starts_with("checksum") || low.starts_with("limitation")
+        || low.starts_with("known issue")
+        || low.contains(" tests") || low.contains(" verification")
+}
+
+fn release_meta_line(low: str) -> bool {
+    low.starts_with("test") || low.starts_with("docs") || low.starts_with("documentation")
+        || low.starts_with("verification") || low.starts_with("ci ") || low.starts_with("ci:")
+        || low.starts_with("packaging") || low.starts_with("version metadata")
+        || low.starts_with("release metadata") || low.starts_with("model test")
+        || low.starts_with("smoke test") || low.starts_with("changelog")
+        || low.starts_with("internal") || low.starts_with("tooling")
+        || low.starts_with("build script")
+}
+
+/// Cleans one line of GitHub release-note markdown into a single highlight, or "" to skip it.
+/// When `list_only` is true, only bullet and numbered-list lines qualify.
+fn release_highlight_line(raw: str, list_only: bool) -> str {
+    let line = raw.trim().clone()
+    if line.len == 0u64 || line.starts_with("```")
+        || line.starts_with("<!--") || line.starts_with("![") || line == "---"
+        || line == "***" || line == "___" { return "" }
+    if line.starts_with("http://") || line.starts_with("https://") { return "" }
+    let body = line
+    let is_list = false
+    if body.starts_with("- ") || body.starts_with("* ") || body.starts_with("+ ") {
+        body = body[2u64..body.len].trim().clone()
+        is_list = true
+    } else {
+        let digits = 0u64
+        while digits < body.len && digits < 3u64 && body.byte(digits) >= 48u8 && body.byte(digits) <= 57u8 {
+            digits += 1u64
+        }
+        if digits > 0u64 && digits + 1u64 < body.len && body.byte(digits) == 46u8 && body.byte(digits + 1u64) == 32u8 {
+            body = body[digits + 2u64..body.len].trim().clone()
+            is_list = true
+        }
+    }
+    if list_only && !is_list { return "" }
+    if body.starts_with("Full Changelog") { return "" }
+    if release_meta_line(body.ascii_lower_str()) { return "" }
+    let plain = body.replace("**", "").replace("__", "").replace("`", "")
+    let cleaned = ""
+    let i = 0u64
+    while i < plain.len {
+        if plain.byte(i) == 91u8 {
+            let close = try { plain.find_from("](", i)? } catch { NotFound {} => plain.len }
+            if close < plain.len && close > i && close + 1u64 < plain.len && plain.byte(close + 1u64) == 40u8 {
+                let url_end = try { plain.find_from(")", close + 2u64)? } catch { NotFound {} => plain.len }
+                if url_end < plain.len && url_end > close + 2u64 {
+                    cleaned.push(plain[i + 1u64..close].clone())
+                    i = url_end + 1u64
+                    continue
+                }
+            }
+        }
+        let start = i
+        i += 1u64
+        while i < plain.len && plain.byte(i) != 91u8 { i += 1u64 }
+        cleaned.push(plain[start..i].clone())
+    }
+    let text = cleaned.trim().clone()
+    if text.len <= 220u64 { return text }
+    let cut = std.text.floor_char_boundary(text, 219u64)
+    let short = text[0..cut].clone()
+    short.push("...")
+    short
+}
+
+/// Extracts up to five user-facing highlight lines from a GitHub release body, skipping
+/// internal sections and lines (tests, verification, docs, packaging, CI, changelog metadata,
+/// package lists, and upgrade notes). Bullet/numbered items are preferred; plain paragraphs
+/// are used only when the release has no list items.
+fn collect_release_highlights(notes: str, list_only: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let skipping = false
+    for raw in notes.lines() {
+        let trimmed = raw.trim()
+        if trimmed.starts_with("#") {
+            let heading = release_heading_text(trimmed)
+            skipping = release_meta_section(heading.ascii_lower_str())
+            continue
+        }
+        if skipping { continue }
+        let line = release_highlight_line(raw, list_only)
+        if line.len == 0u64 { continue }
+        out.push(line)
+        if out.len() >= 5u64 { break }
+    }
+    out
+}
+
+pub fn release_highlights(notes: str) -> Vec<str> {
+    let listed = collect_release_highlights(notes, true)
+    if listed.len() > 0u64 { return listed }
+    collect_release_highlights(notes, false)
+}
+
+/// Parses the line-oriented `phase=`, `percent=`, `detail=` progress file written by the updater.
+/// `percent=-1` marks an indeterminate download; missing or invalid fields fall back safely.
+pub fn parse_update_progress(text: str) -> UpdateProgress {
+    let phase = UpdatePhase.Idle
+    let pct: f32 = -1.0
+    let detail = ""
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.len == 0u64 { continue }
+        let eq = line.find("=") ?? line.len
+        if eq == 0u64 || eq >= line.len { continue }
+        let key = line[0..eq].trim()
+        let val = line[eq + 1u64..line.len].trim()
+        if key == "phase" {
+            phase = if val == "preparing" { UpdatePhase.Preparing }
+                else if val == "downloading" { UpdatePhase.Downloading }
+                else if val == "verifying" { UpdatePhase.Verifying }
+                else if val == "installing" { UpdatePhase.Installing }
+                else if val == "ready" { UpdatePhase.Ready }
+                else if val == "failed" { UpdatePhase.Failed }
+                else { UpdatePhase.Idle }
+        } else if key == "percent" {
+            if val == "-1" {
+                pct = -1.0
+            } else {
+                let parsed: f32 = std.num.parse_f32(val) ?? -1.0
+                pct = parsed
+            }
+        } else if key == "detail" && detail.len == 0u64 {
+            detail = val.clone()
+        }
+    }
+    let indeterminate = phase != UpdatePhase.Idle && pct < 0.0
+    let fraction = if pct < 0.0 { 0.0 } else { std.f32.clamp(pct / 100.0, 0.0, 1.0) }
+    UpdateProgress { phase: phase, fraction: fraction, indeterminate: indeterminate, detail: detail }
+}
+
+/// Step marker for the updater's three-step rail: 0 pending, 1 active, 2 done.
+/// Step 0 Download, 1 Verify, 2 Install.
+pub fn update_phase_step(phase: UpdatePhase, step: u64) -> u8 {
+    match phase {
+        .Preparing | .Downloading => if step == 0u64 { 1u8 } else { 0u8 }
+        .Verifying => if step == 0u64 { 2u8 } else if step == 1u64 { 1u8 } else { 0u8 }
+        .Installing => if step <= 1u64 { 2u8 } else if step == 2u64 { 1u8 } else { 0u8 }
+        .Ready => if step <= 2u64 { 2u8 } else { 0u8 }
+        _ => 0u8
+    }
 }
 
 /// Picks the download URL for the current platform and package kind.

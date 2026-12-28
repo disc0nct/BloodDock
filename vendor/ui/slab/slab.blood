@@ -125,6 +125,18 @@ namespace ui.engine
 @derive(Eq, Copy)
 pub struct IconAt { node: u32, spec: ui.IconSpec }
 
+/// Geometry of one scrollable container's visible scrollbar, captured with the committed frame.
+@derive(Copy, Eq)
+pub struct ScrollBarGeom {
+    track: ui.Rect
+    thumb: ui.Rect
+    /// Expanded pointer target around the track for dragging or paging.
+    hit: ui.Rect
+    key: u64
+    node: u32
+    most: f32
+}
+
 /// The four phases of a frame, in the order `Window.step` runs them.
 @derive(Eq, Show, std.Name, Copy)
 pub enum Phase {
@@ -432,6 +444,10 @@ pub struct Style {
     glass_rim: Option<ui.GlassRim> = Option.None
     /// Optional 2-stop linear gradient surface (`ui.QUAD_GRADIENT`).
     gradient: Option<ui.Gradient> = Option.None
+    /// Optional scrollbar thumb ink for a `Scroll` container. Absent uses a faint palette tint.
+    scrollbar: Option<ui.Color> = Option.None
+    /// Optional scrollbar track ink for a `Scroll` container. Absent uses a very faint palette tint.
+    scrollbar_track: Option<ui.Color> = Option.None
     /// Compatibility field for BloodHeroUI v0.2.0; this fork renders at scale 1.0 and ignores it.
     scale: f32 = 1.0
 }
@@ -1240,6 +1256,8 @@ pub struct Shown {
     /// `NO_CLIP` (or out-of-range) entries via `shown.clip[node]`; entries missing from
     /// `tri_nodes` or pointing out of range are skipped rather than emitted unshifted.
     tri_nodes: Vec<u32> = []
+    /// Visible scrollbar geometry for scrollable nodes with overflow, in node order.
+    scrollbars: Vec<ScrollBarGeom> = []
     field_slides: Vec<ui.engine.TextSlide> = []
     field_paints: Vec<ui.engine.PaintAt> = []
     field_text: Vec<u8> = []
@@ -1303,6 +1321,7 @@ pub fn Shown.new(cap: u64) -> ui.engine.Shown {
         surfaces: Vec.with_capacity<ui.engine.SurfacePlacement>(sub_cap(cap, 8u64, cap / 8u64))
         tris: Vec.new<ui.engine.TriInst>()
         tri_nodes: Vec.new<u32>()
+        scrollbars: Vec.with_capacity<ScrollBarGeom>(sub_cap(cap, 8u64, cap / 8u64))
         field_slides: Vec.with_capacity<ui.engine.TextSlide>(sub_cap(cap, 8u64, cap))
         field_paints: Vec.with_capacity<ui.engine.PaintAt>(sub_cap(cap, 16u64, cap * 2u64))
         field_text: Vec.with_capacity<u8>(sub_cap(cap, 512u64, cap * 16u64))
@@ -1330,6 +1349,7 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
     s.surfaces.clear()
     s.tris.clear()
     s.tri_nodes.clear()
+    s.scrollbars.clear()
     s.field_slides.clear()
     s.field_paints.clear()
     s.field_text.clear()

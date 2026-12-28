@@ -1,5 +1,5 @@
 Name:           blooddock
-Version:        1.6.0
+Version:        1.7.0
 Release:        1
 Summary:        Sleek application dock built in Blood
 License:        MIT AND Apache-2.0 AND ISC
@@ -74,6 +74,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
+* Mon Dec 28 2026 disc0nct <disc0nect@users.noreply.github.com> - 1.7.0-1
+- Add a themed draggable Settings scrollbar, animated download/verify/install update progress, an explicit Relaunch BloodDock action after verified installs, and a What's New card from GitHub release notes.
+
 * Mon Dec 28 2026 disc0nct <disc0nect@users.noreply.github.com> - 1.6.0-1
 - Add five selectable dock click effects (Ripple, Glow, Spring, Tactile, Off), rebuild Preferences on BloodHeroUI with a dark BloodRed theme, and move the toolchain to Blood 0.0.25.
 

@@ -34,6 +34,17 @@ pub struct Preedit {
 @derive(Copy)
 pub struct ScrollAt { id: ui.Id, y: ui.engine.Sprung, touched: u64 = 0u64 }
 
+/// Active pointer drag on a visible scrollbar thumb; `key` identifies the scroll view, `grab` is
+/// the press point offset inside the thumb, and `travel` is the thumb's free vertical range.
+@derive(Copy)
+pub struct ScrollDrag {
+    key: u64
+    grab: f32
+    track_y: f32
+    travel: f32
+    most: f32
+}
+
 /// Active pointer-drag gesture latched on `Input.Down`, capturing the owner and start geometry.
 @derive(Copy, Eq)
 pub struct DragGrip {
@@ -159,6 +170,7 @@ pub struct Ephemera {
     scroll: Vec<ui.engine.ScrollAt>
     scroll_cap: u64
     scroll_clock: u64
+    scroll_drag: Option<ui.engine.ScrollDrag> = .None
 }
 
 pub fn Ephemera.with_capacity(cap: u64) -> ui.engine.Ephemera {
@@ -178,6 +190,7 @@ pub fn Ephemera.with_capacity(cap: u64) -> ui.engine.Ephemera {
         scroll: Vec.with_capacity<ui.engine.ScrollAt>(sc)
         scroll_cap: sc
         scroll_clock: 0u64
+        scroll_drag: .None
     }
 }
 

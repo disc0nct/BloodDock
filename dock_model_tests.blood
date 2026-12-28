@@ -501,6 +501,7 @@ test "updater version, release metadata, checksum and settings helpers" {
     let sample = "{\"tag_name\":\"v1.1.0\",\"assets\":[{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"https://example.test/v1.1.0/SHA256SUMS\"},{\"name\":\"blooddock_1.1.0_amd64.deb\",\"browser_download_url\":\"https://example.test/v1.1.0/blooddock_1.1.0_amd64.deb\"},{\"name\":\"blooddock-1.1.0-1.x86_64.rpm\",\"browser_download_url\":\"https://example.test/v1.1.0/blooddock-1.1.0-1.x86_64.rpm\"},{\"name\":\"BloodDock-1.1.0-windows-x64.zip\",\"browser_download_url\":\"https://example.test/v1.1.0/BloodDock-1.1.0-windows-x64.zip\"}]}"
     if parse_release_info(sample) is .Some(rel) {
         assert rel.version == "1.1.0" && rel.tag == "v1.1.0"
+        assert rel.notes == ""
         assert rel.deb_url == "https://example.test/v1.1.0/blooddock_1.1.0_amd64.deb"
         assert rel.rpm_url == "https://example.test/v1.1.0/blooddock-1.1.0-1.x86_64.rpm"
         assert rel.sums_url == "https://example.test/v1.1.0/SHA256SUMS"
@@ -532,6 +533,78 @@ test "updater version, release metadata, checksum and settings helpers" {
     assert choose_package_kind(false, true) == "rpm"
     assert choose_package_kind(false, false) == "deb"
     assert choose_package_kind(true, true) == "deb"
+}
+
+test "release notes parsing and What's New highlights" {
+    let json = "{\"tag_name\":\"v1.7.0\",\"body\":\"## Highlights\\n- **Settings scrollbar** stays visible.\\n- Added \\\"What's New\\\" \\u2728 \\ud83d\\ude80\\n\\nFull Changelog: https://example.test\\n\",\"assets\":[{\"name\":\"SHA256SUMS\",\"browser_download_url\":\"https://example.test/v1.7.0/SHA256SUMS\"},{\"name\":\"BloodDock-1.7.0-windows-x64.zip\",\"browser_download_url\":\"https://example.test/v1.7.0/BloodDock-1.7.0-windows-x64.zip\"}]}"
+    if parse_release_info(json) is .Some(rel) {
+        assert rel.version == "1.7.0"
+        assert rel.notes.contains("## Highlights")
+        assert rel.notes.contains("\"What's New\"")
+        assert rel.notes.contains("\u{2728}")
+        let lines = release_highlights(rel.notes)
+        assert lines.len() == 2u64
+        assert lines[0] == "Settings scrollbar stays visible."
+        assert lines[1] == "Added \"What's New\" \u{2728} \u{1F680}"
+    } else {
+        assert false
+    }
+    let md = "#### Ignored heading\n- See [release notes](https://example.test) now\n1. Numbered **item**\n`code` line\n- one\n- two\n- three\n"
+    let picked = release_highlights(md)
+    assert picked.len() == 5u64
+    assert picked[0] == "See release notes now"
+    assert picked[1] == "Numbered item"
+    assert picked[2] == "one"
+    assert picked[3] == "two"
+    assert picked[4] == "three"
+    assert release_highlights("").len() == 0u64
+    let mixed = "## New\n- Settings scrollbar\n### Tests and docs\n- 35 tests pass\n- Docs updated\n## Fixed\n- Update progress order\n## Verification\n- Live smoke passed\n- Tests and docs: done\n## Improved\n- Docs and packaging: internal detail\n- Relaunch prompt\n"
+    let clean = release_highlights(mixed)
+    assert clean.len() == 3u64
+    assert clean[0] == "Settings scrollbar"
+    assert clean[1] == "Update progress order"
+    assert clean[2] == "Relaunch prompt"
+    let with_intro = "BloodDock 1.7.0 adds updates.\n\n## Added\n- Settings scrollbar\n\n## Packages and assets\n- Windows ZIP\n- Linux package\n\n## Upgrade\nInstall over the old one.\n"
+    let intro_clean = release_highlights(with_intro)
+    assert intro_clean.len() == 1u64
+    assert intro_clean[0] == "Settings scrollbar"
+    let paragraph_only = "A focused release with only prose.\n\nSecond paragraph.\n"
+    let prose = release_highlights(paragraph_only)
+    assert prose.len() == 2u64
+    assert prose[0] == "A focused release with only prose."
+}
+
+test "updater progress parsing and step mapping" {
+    let p = parse_update_progress("phase=downloading\npercent=64\ndetail=24.8 of 38.7 MB\n")
+    assert p.phase == UpdatePhase.Downloading
+    assert p.fraction > 0.63 && p.fraction < 0.65
+    assert !p.indeterminate
+    assert p.detail == "24.8 of 38.7 MB"
+    let ind = parse_update_progress("phase=downloading\npercent=-1\ndetail=5.0 MB downloaded\n")
+    assert ind.phase == UpdatePhase.Downloading
+    assert ind.indeterminate && ind.fraction == 0.0
+    assert ind.detail == "5.0 MB downloaded"
+    let bad = parse_update_progress("phase=verifying\npercent=nope\ndetail=x\n")
+    assert bad.phase == UpdatePhase.Verifying && bad.indeterminate
+    let def = parse_update_progress("")
+    assert def.phase == UpdatePhase.Idle && !def.indeterminate && def.fraction == 0.0
+    let ready = parse_update_progress("phase=ready\npercent=140\n")
+    assert ready.phase == UpdatePhase.Ready && ready.fraction == 1.0 && !ready.indeterminate
+    let failed = parse_update_progress("phase=failed\npercent=0\ndetail=checksum mismatch\n")
+    assert failed.phase == UpdatePhase.Failed && failed.fraction == 0.0 && failed.detail == "checksum mismatch"
+    assert update_phase_step(UpdatePhase.Preparing, 0u64) == 1u8
+    assert update_phase_step(UpdatePhase.Downloading, 0u64) == 1u8
+    assert update_phase_step(UpdatePhase.Downloading, 1u64) == 0u8
+    assert update_phase_step(UpdatePhase.Verifying, 0u64) == 2u8
+    assert update_phase_step(UpdatePhase.Verifying, 1u64) == 1u8
+    assert update_phase_step(UpdatePhase.Installing, 0u64) == 2u8
+    assert update_phase_step(UpdatePhase.Installing, 1u64) == 2u8
+    assert update_phase_step(UpdatePhase.Installing, 2u64) == 1u8
+    assert update_phase_step(UpdatePhase.Ready, 0u64) == 2u8
+    assert update_phase_step(UpdatePhase.Ready, 1u64) == 2u8
+    assert update_phase_step(UpdatePhase.Ready, 2u64) == 2u8
+    assert update_phase_step(UpdatePhase.Idle, 0u64) == 0u8
+    assert update_phase_step(UpdatePhase.Failed, 2u64) == 0u8
 }
 
 test "magnification zoom scales the hover bump" {

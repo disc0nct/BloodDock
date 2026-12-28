@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.7.0" date="2026-12-28">
+      <description>
+        <p>Adds a visible theme-matched Settings scrollbar, animated download/verify/install update progress, an explicit Relaunch BloodDock button once an update is installed and verified, and a What's New card sourced from GitHub release notes.</p>
+      </description>
+    </release>
     <release version="1.6.0" date="2026-12-28">
       <description>
         <p>Adds five selectable dock click effects (Ripple, Glow, Spring, Tactile, Off) and rebuilds the Preferences window on BloodHeroUI components with a dark BloodRed theme, including a live click-effect selector, vertically centered search input, per-tab scroll reset, and clearer pinned-app actions.</p>

@@ -425,6 +425,28 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             r.h = ui.nonneg_f32(l.h + motion.at(id, .OffsetH, t_ns).x)
         }
         shown.presented.push(r)
+        if decl.kind[i] is ui.engine.Kind.Scroll {
+            let vh = scroll_viewport_h(decl, i, l)
+            let extent = content_h_laid(decl, i, laid.target)
+            let most = if vh > 0.0 { ui.nonneg_f32(extent - vh) } else { 0.0 }
+            let avail = r.h - 8.0
+            if most > 0.0 && r.h > 24.0 && avail >= 16.0 && r.w >= 16.0 {
+                let off = std.f32.clamp(eph.scroll_at(id, t_ns).x, 0.0, most)
+                let full = vh + most
+                let raw_thumb = avail * (vh / full)
+                let min_thumb = if avail < 36.0 { avail } else { 36.0 }
+                let thumb_h = std.f32.clamp(raw_thumb, min_thumb, avail)
+                let travel = avail - thumb_h
+                let ratio = ui.clamp01(off / most)
+                let cx = r.right() - 6.0
+                let track = ui.Rect.new(cx - 2.0, r.y + 4.0, 4.0, avail)
+                let thumb = ui.Rect.new(cx - 3.0, r.y + 4.0 + ratio * travel, 6.0, thumb_h)
+                let hit = ui.Rect.new(cx - 6.0, r.y + 2.0, 12.0, r.h - 4.0)
+                shown.scrollbars.push(ui.engine.ScrollBarGeom {
+                    track: track, thumb: thumb, hit: hit, key: id.bits, node: i.to_u32(), most: most,
+                })
+            }
+        }
         shown.clip.push(p_clip)
         shown.clip_radii.push(p_clip_radii)
         push_style_reserved(decl, i, mut shown.style)

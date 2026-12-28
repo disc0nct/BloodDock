@@ -41,7 +41,7 @@ pub fn os_is_windows() -> bool needs { std.sys.Env } {
 }
 
 /// Current application version shown by the updater UI.
-pub const APP_VERSION: str = "1.6.0";
+pub const APP_VERSION: str = "1.7.0";
 
 /// File locations for the dock.
 pub struct DockPaths {
@@ -258,6 +258,14 @@ pub fn update_install_rc() -> Option<str> needs { std.sys.Fs, std.sys.Env } {
 
 pub fn update_install_error() -> str needs { std.sys.Fs, std.sys.Env } {
     (read_text_opt(update_file("update-install.error")) ?? "").trim().clone()
+}
+
+/// Latest helper-written download/verify/install snapshot, or None before any progress is written.
+pub fn update_progress() -> Option<UpdateProgress> needs { std.sys.Fs, std.sys.Env } {
+    let p = update_file("update-progress")
+    if !file_exists(p) { return .None }
+    let text = read_text_opt(p) ?? return .None
+    .Some(parse_update_progress(text))
 }
 
 /// Detects whether this system should install .deb or .rpm update assets.

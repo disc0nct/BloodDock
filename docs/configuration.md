@@ -102,7 +102,17 @@ show_unpinned=true
 
 ### Runtime update files
 
-The updater stores transient files in `$XDG_CONFIG_HOME/blooddock/`: `update-check.json`, `update-check.rc`, `update-package.url`, `update-sums.url`, `update-kind`, `update-install.rc`, `update-install.error`, `update-install.log`, plus the downloaded package and `SHA256SUMS`. They can be deleted when idle.
+The updater stores transient files in `$XDG_CONFIG_HOME/blooddock/` on Linux or `%APPDATA%\blooddock\` on Windows: `update-check.json`, `update-check.rc`, `update-package.url`, `update-sums.url`, `update-kind`, `update-progress` (and its `.tmp` during atomic writes), `update-install.rc`, `update-install.error`, `update-install.log`, plus the downloaded package and `SHA256SUMS`. They can be deleted when idle.
+
+`update-progress` is a small line-oriented snapshot written by the helper while an install is running:
+
+```ini
+phase=downloading
+percent=64
+detail=24.8 of 38.7 MB
+```
+
+`phase` is one of `preparing`, `downloading`, `verifying`, `installing`, `ready`, or `failed`; `percent` is `0`–`100` or `-1` when the total size is unknown; `detail` is a short status line shown under the progress bar. BloodDock polls this file at 150 ms while an updater job is active and combines it with `update-install.rc` (`0` success, `1` failure).
 
 ### Autostart entry
 

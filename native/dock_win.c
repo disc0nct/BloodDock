@@ -2386,9 +2386,63 @@ static const char *WIN_UPDATE_INSTALL_SCRIPT =
     "$rc = Join-Path $dir 'update-install.rc'\n"
     "$errf = Join-Path $dir 'update-install.error'\n"
     "$logf = Join-Path $dir 'update-install.log'\n"
+    "$prog = Join-Path $dir 'update-progress'\n"
     "$parentPid = [int]$args[0]\n"
     "$exePath = [string]$args[1]\n"
-    "function Fail([string]$m) { [IO.File]::WriteAllText($errf, $m); [IO.File]::WriteAllText($rc, '1'); exit 1 }\n"
+    "$utf8 = New-Object System.Text.UTF8Encoding($false)\n"
+    "function Set-UpdateProgress([string]$phase, [int]$percent, [string]$detail) {\n"
+    "  try {\n"
+    "    $tmp = \"$prog.tmp\"\n"
+    "    [IO.File]::WriteAllText($tmp, (\"phase=$phase`npercent=$percent`ndetail=$detail`n\"), $utf8)\n"
+    "    Move-Item -LiteralPath $tmp -Destination $prog -Force\n"
+    "  } catch {}\n"
+    "}\n"
+    "function Fail([string]$m) {\n"
+    "  Set-UpdateProgress 'failed' 0 $m\n"
+    "  [IO.File]::WriteAllText($errf, $m, $utf8)\n"
+    "  [IO.File]::WriteAllText($rc, '1', $utf8)\n"
+    "  exit 1\n"
+    "}\n"
+    "function Download-File([string]$url, [string]$dest, [int]$pctFrom, [int]$pctTo) {\n"
+    "  $req = [Net.HttpWebRequest]::Create($url)\n"
+    "  $req.UserAgent = 'BloodDock'\n"
+    "  $req.Timeout = 30000\n"
+    "  $req.ReadWriteTimeout = 60000\n"
+    "  $req.AllowAutoRedirect = $true\n"
+    "  $resp = $req.GetResponse()\n"
+    "  try {\n"
+    "    $total = $resp.ContentLength\n"
+    "    $in = $resp.GetResponseStream()\n"
+    "    $out = [IO.File]::Create($dest)\n"
+    "    try {\n"
+    "      $buf = New-Object byte[] 65536\n"
+    "      $done = [long]0\n"
+    "      $last = [DateTime]::MinValue\n"
+    "      while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {\n"
+    "        $out.Write($buf, 0, $n)\n"
+    "        $done += $n\n"
+    "        $now = [DateTime]::UtcNow\n"
+    "        if ((($now - $last).TotalMilliseconds -ge 180) -or ($total -gt 0 -and $done -ge $total)) {\n"
+    "          $last = $now\n"
+    "          if ($total -gt 0) {\n"
+    "            $raw = [Math]::Floor(($done / [double]$total) * ($pctTo - $pctFrom)) + $pctFrom\n"
+    "            $pct = [int][Math]::Max($pctFrom, [Math]::Min($pctTo, $raw))\n"
+    "            $detail = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:F1} of {1:F1} MB', ($done / 1048576.0), ($total / 1048576.0))\n"
+    "          } else {\n"
+    "            $pct = -1\n"
+    "            $detail = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:F1} MB downloaded', ($done / 1048576.0))\n"
+    "          }\n"
+    "          Set-UpdateProgress 'downloading' $pct $detail\n"
+    "        }\n"
+    "      }\n"
+    "    } finally {\n"
+    "      $out.Close()\n"
+    "      $in.Close()\n"
+    "    }\n"
+    "  } finally {\n"
+    "    $resp.Close()\n"
+    "  }\n"
+    "}\n"
     "try {\n"
     "  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12\n"
     "  $pkgUrl = ([IO.File]::ReadAllText((Join-Path $dir 'update-package.url'))).Trim()\n"
@@ -2402,8 +2456,12 @@ static const char *WIN_UPDATE_INSTALL_SCRIPT =
     "  [void][IO.Directory]::CreateDirectory($work)\n"
     "  $pkg = Join-Path $work $name\n"
     "  $sums = Join-Path $work 'SHA256SUMS'\n"
-    "  Invoke-WebRequest -UseBasicParsing -Uri $pkgUrl -OutFile $pkg -TimeoutSec 120\n"
+    "  Set-UpdateProgress 'downloading' 3 'Starting download'\n"
+    "  Download-File $pkgUrl $pkg 4 78\n"
+    "  Set-UpdateProgress 'verifying' 82 'Download complete - fetching SHA-256 checksum'\n"
     "  Invoke-WebRequest -UseBasicParsing -Uri $sumsUrl -OutFile $sums -TimeoutSec 30\n"
+    "  Set-UpdateProgress 'verifying' 86 'Checking SHA-256 checksum'\n"
+    "  Start-Sleep -Milliseconds 300\n"
     "  $expected = ''\n"
     "  foreach ($line in (Get-Content -LiteralPath $sums)) {\n"
     "    $parts = $line.Trim() -split '\\s+', 2\n"
@@ -2412,6 +2470,7 @@ static const char *WIN_UPDATE_INSTALL_SCRIPT =
     "  if (-not $expected) { Fail 'checksum entry missing' }\n"
     "  $actual = (Get-FileHash -LiteralPath $pkg -Algorithm SHA256).Hash.ToLowerInvariant()\n"
     "  if ($expected -ne $actual) { Fail 'checksum mismatch' }\n"
+    "  Set-UpdateProgress 'installing' 88 'Checksum verified - extracting update'\n"
     "  $extract = Join-Path $work 'extract'\n"
     "  Expand-Archive -LiteralPath $pkg -DestinationPath $extract -Force\n"
     "  $newExe = Get-ChildItem -LiteralPath $extract -Recurse -Filter 'BloodDock.exe' -File | Select-Object -First 1\n"
@@ -2419,9 +2478,9 @@ static const char *WIN_UPDATE_INSTALL_SCRIPT =
     "  $stage = Split-Path -Parent $newExe.FullName\n"
     "  $destDir = Split-Path -Parent $exePath\n"
     "  if (-not $destDir) { Fail 'missing install directory' }\n"
-    "  [IO.File]::WriteAllText($rc, '0')\n"
-    "  $deadline = (Get-Date).AddSeconds(45)\n"
-    "  while ((Get-Process -Id $parentPid -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 100 }\n"
+    "  Set-UpdateProgress 'ready' 100 'Update installed and verified'\n"
+    "  [IO.File]::WriteAllText($rc, '0', $utf8)\n"
+    "  while (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 150 }\n"
     "  foreach ($item in (Get-ChildItem -LiteralPath $stage -Force)) {\n"
     "    $target = Join-Path $destDir $item.Name\n"
     "    if ($item.PSIsContainer) { if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }; Copy-Item -LiteralPath $item.FullName -Destination $destDir -Recurse -Force }\n"
@@ -2432,9 +2491,10 @@ static const char *WIN_UPDATE_INSTALL_SCRIPT =
     "  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue\n"
     "  Start-Process -FilePath $destExe -WorkingDirectory $destDir\n"
     "} catch {\n"
-    "  [IO.File]::WriteAllText($logf, $_.Exception.ToString())\n"
-    "  [IO.File]::WriteAllText($errf, $_.Exception.Message)\n"
-    "  [IO.File]::WriteAllText($rc, '1')\n"
+    "  Set-UpdateProgress 'failed' 0 $_.Exception.Message\n"
+    "  [IO.File]::WriteAllText($logf, $_.Exception.ToString(), $utf8)\n"
+    "  [IO.File]::WriteAllText($errf, $_.Exception.Message, $utf8)\n"
+    "  [IO.File]::WriteAllText($rc, '1', $utf8)\n"
     "  if (-not (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) -and $exePath -and (Test-Path -LiteralPath $exePath)) { try { Start-Process -FilePath $exePath -WorkingDirectory (Split-Path -Parent $exePath) } catch {} }\n"
     "  exit 1\n"
     "}\n";
@@ -2455,16 +2515,20 @@ int bd_update_check_start(void) {
 }
 
 int bd_update_install_start(void) {
-    wchar_t dir[1024], script[1200], rc[1200], errf[1200], logf[1200], exe[1024], pid[32];
+    wchar_t dir[1024], script[1200], rc[1200], errf[1200], logf[1200], prog[1200], exe[1024], pid[32];
     config_dir_w(dir, 1024u);
     CreateDirectoryW(dir, NULL);
     StringCchPrintfW(script, 1200u, L"%ls\\update-install.ps1", dir);
     StringCchPrintfW(rc, 1200u, L"%ls\\update-install.rc", dir);
     StringCchPrintfW(errf, 1200u, L"%ls\\update-install.error", dir);
     StringCchPrintfW(logf, 1200u, L"%ls\\update-install.log", dir);
+    StringCchPrintfW(prog, 1200u, L"%ls\\update-progress", dir);
     DeleteFileW(rc);
     DeleteFileW(errf);
     DeleteFileW(logf);
+    DeleteFileW(prog);
+    StringCchPrintfW(prog, 1200u, L"%ls\\update-progress.tmp", dir);
+    DeleteFileW(prog);
     DWORD n = GetModuleFileNameW(NULL, exe, 1024u);
     if (n == 0u || n >= 1024u) return 0;
     StringCchPrintfW(pid, 32u, L"%lu", (unsigned long)GetCurrentProcessId());

@@ -6,6 +6,7 @@ const PREVIEW_TITLE: str = "BloodDock Preview"
 const PREVIEW_RADIUS: i32 = 16i32
 const FOOT_H: f32 = 8.0
 const POLL_MS: i64 = 1000
+const UPDATE_POLL_MS: i64 = 150
 const WATCH_MS: i64 = 60
 const ANIM_MS: i64 = 16
 const CLICK_FX_MS: i64 = 16
@@ -85,7 +86,9 @@ enum Msg {
     ToggleAutoAdjust
     CheckUpdates
     InstallUpdate
+    RelaunchUpdate
     ToggleAutoUpdateCheck
+    UpdateTick
 }
 
 @derive(Copy, Eq)
@@ -173,7 +176,8 @@ struct State {
     update_installed: bool
     update_check_req: bool
     update_install_req: bool
-    update_pending_restart: bool
+    update_relaunch_req: bool
+    update_poll_due: bool
     update_auto_started: bool
     update_latest: str
     update_tag: str
@@ -181,7 +185,9 @@ struct State {
     update_rpm_url: str
     update_sums_url: str
     update_win_url: str
+    update_notes: str
     update_status: str
+    update_progress: UpdateProgress
     preview: PreviewState
     preview_focus_target: u64
     pins_query: str
@@ -288,11 +294,32 @@ fn advance_dock_anim(mut s: State, now_ns: u64) {
     }
 }
 
+fn update_phase_title(phase: UpdatePhase) -> str {
+    match phase {
+        .Preparing => "Preparing update"
+        .Downloading => "Downloading update"
+        .Verifying => "Verifying update"
+        .Installing => "Installing update"
+        .Ready => "Installed and verified"
+        .Failed => "Update failed"
+        .Idle => "Starting update"
+    }
+}
+
+fn update_progress_default() -> UpdateProgress {
+    UpdateProgress { phase: UpdatePhase.Idle, fraction: 0.0, indeterminate: false, detail: "" }
+}
+
+fn update_progress_changed(a: UpdateProgress, b: UpdateProgress) -> bool {
+    a.phase != b.phase || a.fraction != b.fraction || a.indeterminate != b.indeterminate || a.detail != b.detail
+}
+
 fn begin_update_check(mut s: State) needs { X11Dock } {
-    if s.update_busy { return }
+    if s.update_busy || s.update_installed { return }
     s.update_busy = true
     s.update_checking = true
     s.update_status = "Checking for updates..."
+    s.update_progress = update_progress_default()
     if !update_check_start() {
         s.update_busy = false
         s.update_checking = false
@@ -311,6 +338,7 @@ fn begin_update_install(mut s: State) needs { X11Dock, std.sys.Fs, std.sys.Env }
         rpm_url: s.update_rpm_url.clone()
         sums_url: s.update_sums_url.clone()
         win_url: s.update_win_url.clone()
+        notes: s.update_notes.clone()
     }
     let url = update_asset_url(windows, kind, rel)
     if url.len == 0u64 || s.update_sums_url.len == 0u64 {
@@ -320,7 +348,8 @@ fn begin_update_install(mut s: State) needs { X11Dock, std.sys.Fs, std.sys.Env }
     if update_install_start(url, s.update_sums_url, kind) {
         s.update_busy = true
         s.update_installing = true
-        s.update_status = "Downloading, verifying, and installing update..."
+        s.update_status = "Preparing update..."
+        s.update_progress = UpdateProgress { phase: UpdatePhase.Preparing, fraction: 0.02, indeterminate: false, detail: "Preparing update download" }
     } else {
         s.update_status = "Could not start update installation."
     }
@@ -340,12 +369,15 @@ fn poll_update_progress(mut s: State) -> bool needs { std.sys.Fs, std.sys.Env } 
             s.update_rpm_url = rel.rpm_url.clone()
             s.update_sums_url = rel.sums_url.clone()
             s.update_win_url = rel.win_url.clone()
+            s.update_notes = rel.notes.clone()
             if version_newer(rel.version, APP_VERSION) {
                 s.update_available = true
                 s.update_installed = false
                 s.update_status = "Update available: ${rel.version}"
             } else {
                 s.update_available = false
+                s.update_installed = false
+                s.update_notes = ""
                 s.update_status = "You're up to date (${APP_VERSION})"
             }
         } else {
@@ -353,6 +385,25 @@ fn poll_update_progress(mut s: State) -> bool needs { std.sys.Fs, std.sys.Env } 
         }
     }
     if s.update_busy && s.update_installing {
+        if update_progress() is .Some(p) {
+            if update_progress_changed(p, s.update_progress) {
+                changed = true
+                let p_phase = p.phase
+                let p_detail = p.detail.clone()
+                s.update_progress = p
+                if p_phase == .Ready {
+                    s.update_status = "Update installed and verified. Relaunch BloodDock to finish."
+                } else if p_phase == .Failed {
+                    if p_detail.len > 0u64 {
+                        s.update_status = "Update failed: ${p_detail}"
+                    } else {
+                        s.update_status = "Update failed. Check permissions and connection."
+                    }
+                } else if p_phase != .Idle {
+                    s.update_status = "${update_phase_title(p_phase)}..."
+                }
+            }
+        }
         if update_install_rc() is .Some(code) {
             changed = true
             s.update_busy = false
@@ -360,14 +411,17 @@ fn poll_update_progress(mut s: State) -> bool needs { std.sys.Fs, std.sys.Env } 
             if code == "0" {
                 s.update_available = false
                 s.update_installed = true
-                s.update_status = "Update installed - restarting BloodDock..."
-                s.update_pending_restart = true
+                s.update_status = "Update installed and verified. Relaunch BloodDock to finish."
+                s.update_progress = UpdateProgress { phase: UpdatePhase.Ready, fraction: 1.0, indeterminate: false, detail: "Update installed and verified" }
             } else {
                 let err = update_install_error()
+                let keep = s.update_progress.fraction
                 if err.len > 0u64 {
                     s.update_status = "Update failed: $err"
+                    s.update_progress = UpdateProgress { phase: UpdatePhase.Failed, fraction: keep, indeterminate: false, detail: err.clone() }
                 } else {
                     s.update_status = "Update failed. Check permissions and connection."
+                    s.update_progress = UpdateProgress { phase: UpdatePhase.Failed, fraction: keep, indeterminate: false, detail: "Check permissions and connection." }
                 }
             }
         }
@@ -409,6 +463,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
         sh.on_close(Msg.CloseSettings)
     }
     sh.every("poll", std.time.millis(POLL_MS), Msg.Tick)
+    if s.update_busy { sh.every("update", std.time.millis(UPDATE_POLL_MS), Msg.UpdateTick) }
     if s.auto_on { sh.every("autohide", std.time.millis(WATCH_MS), Msg.Watch) }
     if s.anim_active { sh.every("anim", std.time.millis(ANIM_MS), Msg.AnimTick) }
     if s.click_fx_stem.len > 0u64 { sh.every("click_fx", std.time.millis(CLICK_FX_MS), Msg.ClickFxTick) }
@@ -1202,6 +1257,104 @@ fn settings_info_row(mut v: ui.View<Msg>, key: str, label: str, value: str, t: h
     }
 }
 
+fn draw_update_step(mut v: ui.View<Msg>, key: str, label: str, idx: u64, phase: UpdatePhase, t: hero.theme.Theme, active_ink: hero.core.RgbaColor) {
+    let mark = update_phase_step(phase, idx)
+    let dot = if mark == 2u8 {
+        hero.ink(hero.core.mix_oklab(t.muted, t.foreground, 0.22))
+    } else if mark == 1u8 {
+        hero.ink(active_ink)
+    } else {
+        hero.ink(hero.core.mix_oklab(t.default, t.background, 0.25))
+    }
+    let label_col = if mark == 2u8 {
+        hero.core.mix_oklab(t.muted, t.foreground, 0.45)
+    } else if mark == 1u8 {
+        hero.core.mix_oklab(active_ink, t.foreground, 0.38)
+    } else {
+        t.muted
+    }
+    v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+        v.rect("dot", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: v.style(ui.Style { bg: .Some(dot), corners: .Circle }) })
+        hero.text(mut v, "label", label, t, hero.Text { size: 9.5, face: ui.FACE_SEMIBOLD, color: .Some(label_col) })
+    }
+}
+
+fn draw_update_progress_panel(mut v: ui.View<Msg>, prog: UpdateProgress, t: hero.theme.Theme) {
+    let ready = prog.phase == .Ready
+    let active_ink = if ready { t.success } else { t.accent }
+    let dark_ink = hero.core.RgbaColor { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+    let white_ink = hero.core.RgbaColor { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+    let panel_bg = hero.core.mix_oklab(t.surface_secondary, active_ink, 0.055)
+    let panel_border = hero.ink(hero.core.with_alpha(active_ink, 0.24))
+    let title = update_phase_title(prog.phase)
+    let pct_txt = if ready { "100%" } else if prog.indeterminate { "..." } else { "${std.f32.round(prog.fraction * 100.0).to_u64()}%" }
+    let detail = if prog.detail.len > 0u64 { prog.detail.clone() } else { "Preparing update files" }
+    let pct_col = hero.core.mix_oklab(active_ink, t.foreground, 0.55)
+    let panel_style = v.style(ui.Style {
+        bg: .Some(hero.ink(panel_bg))
+        radius: 12.0
+        border_w: 1.0
+        border: .Some(panel_border)
+        pad: ui.Insets.all(12.0)
+    })
+    v.col("update_progress_panel", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: panel_style }) { mut v =>
+        v.row("up_head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.rect("up_dot", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: v.style(ui.Style { bg: .Some(hero.ink(active_ink)), corners: .Circle }) })
+            hero.text(mut v, "up_phase", title, t, hero.Text { size: t.font_sm, face: ui.FACE_SEMIBOLD, width: .Fill })
+            hero.text(mut v, "up_pct", pct_txt, t, hero.Text { size: t.font_sm, face: ui.FACE_SEMIBOLD, color: .Some(pct_col) })
+        }
+        let bar_w = std.f32.max(80.0, hero.available_width(mut v))
+        let bar_h: f32 = 10.0
+        let track_style = v.style(ui.Style {
+            bg: .Some(hero.ink(hero.core.mix_oklab(t.default, t.background, 0.30)))
+            corners: .Capsule
+            clip_children: true
+        })
+        let frac_target = if ready { 1.0 } else if prog.indeterminate { 0.36 } else { hero.core.unit(prog.fraction) }
+        let anim = hero.motion_continuous(v) && !ready
+        let frac_now = if anim { hero.core.unit(v.spring("update_fill", frac_target, ui.motion.SETTLE)) } else { frac_target }
+        let fill_w = std.f32.max(0.0, bar_w * frac_now)
+        let fill_from = if ready { hero.core.mix_oklab(t.success, dark_ink, 0.24) } else { hero.core.mix_oklab(t.accent, dark_ink, 0.26) }
+        let fill_to = if ready { hero.core.mix_oklab(t.success, white_ink, 0.26) } else { hero.core.mix_oklab(t.accent, white_ink, 0.24) }
+        let fill_style = v.style(ui.Style {
+            gradient: .Some(ui.Gradient { from: hero.ink(fill_from), to: hero.ink(fill_to), vertical: false })
+            corners: .Capsule
+            clip_children: true
+        })
+        v.stack("up_track", ui.Box { w: .Fixed { pt: bar_w }, h: .Fixed { pt: bar_h }, style: track_style }) { mut v =>
+            if fill_w > 0.5 {
+                v.row("up_fill_wrap", ui.Box { w: .Fixed { pt: fill_w }, h: .Fill }) { mut v =>
+                    v.stack("up_fill", ui.Box { w: .Fill, h: .Fill, style: fill_style }) { mut v =>
+                        if anim {
+                            v.canvas("up_sheen", ui.Size { w: fill_w, h: bar_h }) { mut c, _ =>
+                                if fill_w > 8.0 {
+                                    c.line(ui.canvas.Pt.new(4.0, 2.0), ui.canvas.Pt.new(fill_w - 4.0, 2.0), ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.srgb(255u8, 255u8, 255u8, 0.26), caps: ui.CAP_ROUND })
+                                }
+                                c.line(ui.canvas.Pt.new(0.0, bar_h * 0.5), ui.canvas.Pt.new(fill_w, bar_h * 0.5), ui.canvas.StrokeStyle {
+                                    width: bar_h
+                                    ink: ui.Color.srgb(255u8, 255u8, 255u8, 0.30)
+                                    s1: 0.38
+                                    caps: ui.CAP_ROUND
+                                    drift: .Slide(1600000000)
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        v.row("up_steps", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            draw_update_step(mut v, "step_dl", "Download", 0u64, prog.phase, t, active_ink)
+            v.rect("line_dl", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(hero.ink(t.separator)) }) })
+            draw_update_step(mut v, "step_ve", "Verify", 1u64, prog.phase, t, active_ink)
+            v.rect("line_ve", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(hero.ink(t.separator)) }) })
+            draw_update_step(mut v, "step_in", "Install", 2u64, prog.phase, t, active_ink)
+        }
+        hero.text(mut v, "up_detail", detail, t, hero.Text { size: t.font_xs, muted: true, width: .Fill })
+        v.describe(ui.READ_ONLY, "${title} ${pct_txt}")
+    }
+}
+
 fn draw_settings(s: State, mut v: ui.View<Msg>) {
     let t = s.hero_theme
     let st = s.settings
@@ -1227,7 +1380,11 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
                     }
                     hero.button(mut v, "done_top", "Done", t, hero.Button { icon: .Some(.Check) }, Msg.CloseSettings)
                 }
-                v.scroll("body:${s.settings_scroll_epoch}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                let scrollbar_style = v.style(ui.Style {
+                    scrollbar: .Some(hero.ink(hero.core.with_alpha(t.foreground, 0.40)))
+                    scrollbar_track: .Some(hero.ink(hero.core.with_alpha(t.foreground, 0.055)))
+                })
+                v.scroll("body:${s.settings_scroll_epoch}", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { right: 14.0 }, style: scrollbar_style }) { mut v =>
                     v.col("tab_body", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
                         if s.settings_tab == 0u8 {
                             v.col("appearance", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
@@ -1396,20 +1553,66 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
                                     settings_info_row(mut v, "about_repo_row", "Project", "github.com/disc0nct/BloodDock", t)
                                     hero.text(mut v, "about_changelog", "Release notes and changelog are published with each GitHub release; CHANGELOG.md ships beside the app.", t, hero.Text { size: t.font_xs, muted: true, width: .Fill })
                                 }
+                                let has_update = s.update_available || s.update_installed
+                                let install_label = if s.update_installing {
+                                    if s.update_progress.phase == .Installing { "Installing..." }
+                                    else if s.update_progress.phase == .Verifying { "Verifying..." }
+                                    else { "Downloading..." }
+                                } else { "Install update" }
                                 hero.card(mut v, "updates_card", t, hero.Card { padding: 14.0, gap: 10.0 }) { mut v =>
                                     hero.card_header(mut v) { mut v =>
                                         hero.card_title(mut v, "Updates", t)
                                         hero.card_description(mut v, "Check for a newer GitHub release or install one in place.", t)
                                     }
                                     settings_info_row(mut v, "current_version_row", "Current version", APP_VERSION, t)
+                                    if has_update && s.update_latest.len > 0u64 {
+                                        settings_info_row(mut v, "latest_version_row", "Latest release", s.update_latest, t)
+                                    }
                                     hero.text(mut v, "update_status", s.update_status, t, hero.Text { size: t.font_xs, muted: true, width: .Fill })
+                                    if (s.update_busy && s.update_installing) || s.update_installed {
+                                        if s.update_installed || s.update_progress.phase != .Idle {
+                                            draw_update_progress_panel(mut v, s.update_progress, t)
+                                        }
+                                    }
                                     v.row("update_actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                                        hero.button(mut v, "check_updates", "Check for updates", t, hero.Button { variant: .Secondary, size: .Sm, icon: .Some(.RefreshCw), pending: s.update_checking, disabled: s.update_busy && !s.update_checking }, Msg.CheckUpdates)
+                                        hero.button(mut v, "check_updates", "Check for updates", t, hero.Button { variant: .Secondary, size: .Sm, icon: .Some(.RefreshCw), pending: s.update_checking, disabled: (s.update_busy && !s.update_checking) || s.update_installed }, Msg.CheckUpdates)
                                         if s.update_available && !s.update_installed {
-                                            hero.button(mut v, "install_update", "Install update", t, hero.Button { size: .Sm, icon: .Some(.Download), pending: s.update_installing, disabled: s.update_busy && !s.update_installing }, Msg.InstallUpdate)
+                                            hero.button(mut v, "install_update", install_label, t, hero.Button { size: .Sm, icon: .Some(.Download), pending: s.update_installing, disabled: s.update_busy && !s.update_installing }, Msg.InstallUpdate)
+                                        }
+                                        if s.update_installed {
+                                            hero.button(mut v, "relaunch_update", "Relaunch BloodDock", t, hero.Button { size: .Sm, color: .Success, icon: .Some(.RotateCw) }, Msg.RelaunchUpdate)
                                         }
                                     }
                                     settings_switch_row(mut v, "sw_update_auto", "Check for updates on startup", "Updates come from GitHub Releases and are checksum-verified before installing.", st.update_auto_check, Msg.ToggleAutoUpdateCheck, t)
+                                }
+                                if has_update {
+                                    let highlights = release_highlights(s.update_notes)
+                                    let bullet_style = v.style(ui.Style { bg: .Some(hero.ink(t.accent)), corners: .Circle })
+                                    hero.card(mut v, "whats_new_card", t, hero.Card { padding: 14.0, gap: 8.0 }) { mut v =>
+                                        hero.card_header(mut v) { mut v =>
+                                            v.row("whats_head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                                hero.card_title(mut v, "What's New", t)
+                                                v.space()
+                                                hero.chip(mut v, "whats_version", "v${s.update_latest}", t, hero.Chip { size: .Sm, color: .Accent })
+                                            }
+                                            hero.card_description(mut v, "New, fixed, and improved in this release.", t)
+                                        }
+                                        if highlights.len() == 0u64 {
+                                            hero.text(mut v, "whats_fallback", "New, fixed, and improved in BloodDock ${s.update_latest}. Full release notes are on the GitHub release page.", t, hero.Text { size: t.font_sm, width: .Fill, color: .Some(hero.core.mix_oklab(t.foreground, t.muted, 0.12)) })
+                                        } else {
+                                            v.col("whats_list", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
+                                                for i in 0..highlights.len() {
+                                                    let line = highlights[i].clone()
+                                                    v.row_at("whats_line", i, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Start }) { mut v =>
+                                                        v.col("bul_c", ui.Box { w: .Fixed { pt: 14.0 }, h: .Hug, pad: ui.Insets { top: 6.0 } }) { mut v =>
+                                                            v.rect("bul", ui.Box { w: .Fixed { pt: 5.0 }, h: .Fixed { pt: 5.0 }, style: bullet_style })
+                                                        }
+                                                        hero.text(mut v, "whats_text", line, t, hero.Text { size: t.font_sm, width: .Fill, color: .Some(hero.core.mix_oklab(t.foreground, t.muted, 0.12)) })
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1674,8 +1877,10 @@ fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         Msg.SetEdgeTrigger(v) => { s.settings.edge_trigger = px_u64(v); s.settings = s.settings.clamped(); s.settings_dirty = true }
         Msg.SetDockSize(v) => { s.settings.dock_size = px_u64(v); s.settings = s.settings.clamped(); s.settings_dirty = true }
         Msg.ToggleAutoAdjust => { s.settings.auto_adjust = !s.settings.auto_adjust; s.settings_dirty = true }
-        Msg.CheckUpdates => { if !s.update_busy { s.update_check_req = true } }
+        Msg.CheckUpdates => { if !s.update_busy && !s.update_installed { s.update_check_req = true } }
         Msg.InstallUpdate => { if !s.update_busy && s.update_available && !s.update_installed { s.update_install_req = true } }
+        Msg.RelaunchUpdate => { if s.update_installed { s.update_relaunch_req = true } }
+        Msg.UpdateTick => { s.update_poll_due = true }
         Msg.ToggleAutoUpdateCheck => { s.settings.update_auto_check = !s.settings.update_auto_check; s.settings_dirty = true }
         Msg.ToggleIndicators => { s.settings.show_indicators = !s.settings.show_indicators; s.settings_dirty = true }
         Msg.ToggleMinimize => { s.settings.minimize_on_click = !s.settings.minimize_on_click; s.settings_dirty = true }
@@ -2461,7 +2666,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             update_installed: false
             update_check_req: false
             update_install_req: false
-            update_pending_restart: false
+            update_relaunch_req: false
+            update_poll_due: false
             update_auto_started: false
             update_latest: ""
             update_tag: ""
@@ -2469,7 +2675,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             update_rpm_url: ""
             update_sums_url: ""
             update_win_url: ""
+            update_notes: ""
             update_status: "Not checked yet"
+            update_progress: update_progress_default()
             preview: PreviewState.new()
             preview_focus_target: 0u64
             pins_query: ""
@@ -2601,6 +2809,18 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                         begin_update_install(mut s)
                         if r.is_open(.Settings) { r.invalidate(.Settings) }
                     }
+                    if s.update_poll_due {
+                        s.update_poll_due = false
+                        let update_changed = poll_update_progress(mut s)
+                        if update_changed && r.is_open(.Settings) { r.invalidate(.Settings) }
+                    }
+                    if s.update_relaunch_req {
+                        s.update_relaunch_req = false
+                        if s.update_installed {
+                            if X11Dock.bd_platform() != 2i32 { restart_dock() }
+                            r.request_quit()
+                        }
+                    }
                     if s.anim_due {
                         s.anim_due = false
                         let was_active = s.anim_active
@@ -2634,11 +2854,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
                         }
                         let update_changed = poll_update_progress(mut s)
                         if update_changed && r.is_open(.Settings) { r.invalidate(.Settings) }
-                        if s.update_pending_restart {
-                            s.update_pending_restart = false
-                            if X11Dock.bd_platform() != 2i32 { restart_dock() }
-                            r.request_quit()
-                        }
                         if apps_changed { raise_window(win_id) }
                     }
                     if s.watch_due {

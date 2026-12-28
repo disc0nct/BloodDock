@@ -24,9 +24,9 @@
 - **Smooth hide/show motion** — animated edge slides in Glide, Spring, Snappy, or Instant styles with adjustable duration, plus springy app-open/close icon transitions.
 - **Selectable click effects** — choose Ripple (soft icon-colored bloom, thin fading hairline ring, gentle lift), Glow (wider bloom), Spring (press and springy lift/settle), Tactile (firm press and crisp release), or Off for dock-icon click feedback.
 - **Blood + Neon by default** — Blood, Midnight, and Graphite themes with Glass (translucent tinted glass with rim light and sheen), Solid, Outline, and Neon finishes.
-- **Sidebar Preferences with BloodHeroUI** — Appearance, Behavior (including the Click effect selector), Previews, Placements, Pinned Applications (with live pinned/available app search, built-in clear, and counts), and About (app/platform/license info plus the GitHub Release updater); Appearance and Placements show a live dock preview and the dock stays visible while Preferences is open. The Settings window uses vendored BloodHeroUI components on the dark BloodRed skin.
-- **About tab** — version, platform/backend, toolkit (`Blood + vendored ui + BloodHeroUI`), license (`MIT · BloodHeroUI Apache-2.0`), project address, and the GitHub Release update controls.
-- **Built-in updater** — background GitHub Releases check, SHA256 verification, and automatic package install/restart on Linux; Windows downloads the verified portable ZIP and replaces/restarts the dock.
+- **Sidebar Preferences with BloodHeroUI** — Appearance, Behavior (including the Click effect selector), Previews, Placements, Pinned Applications (with live pinned/available app search, built-in clear, and counts), and About (app/platform/license info plus the GitHub Release updater); Appearance and Placements show a live dock preview and the dock stays visible while Preferences is open. The Settings window uses vendored BloodHeroUI components on the dark BloodRed skin, with a theme-matched scrollbar for overflowing sections that supports dragging, track clicks, and the mouse wheel.
+- **About tab** — version, platform/backend, toolkit (`Blood + vendored ui + BloodHeroUI`), license (`MIT · BloodHeroUI Apache-2.0`), project address, the GitHub Release update controls, live download/verify/install progress, an explicit Relaunch BloodDock action after a verified install, and a What's New card built from GitHub release notes.
+- **Built-in updater** — background GitHub Releases check, SHA256 verification, animated Download → Verify → Install progress, an explicit **Relaunch BloodDock** action once an update is installed and verified, and a **What's New** card sourced from GitHub release notes. Linux installs the matching package via `pkexec`; Windows stages the verified portable ZIP and replaces the install on Relaunch.
 - **Auto-hide** — full off-screen auto-hide, or **intelligent auto-hide** that stays visible on a clear desktop and hides only when a window overlaps the dock; pauses while Preferences is open. Hovering an open preview card keeps the dock visible with either auto-hide mode so tiles stay clickable.
 - **Native backends** — one persistent X11/EWMH controller on Linux and a native Win32/D3D12 host on Windows 11 (preview).
 
@@ -46,7 +46,7 @@
 | Preferences → Behavior | Motion style/duration, auto-hide timing, show unpinned running apps, workspace filter, start at login, click effect (Ripple/Glow/Spring/Tactile/Off), click-to-minimize |
 | Preferences → Previews | Hover preview toggle and delay |
 | Preferences → Placements | Screen edge, alignment, margin |
-| Preferences → About | App/platform/license info and update checks/install |
+| Preferences → About | App/platform/license info, update checks/install with live progress, Relaunch, and What's New |
 | Preferences → Pinned Applications | Filter pinned and available apps, add/remove, and reorder with Up/Down |
 
 Configuration lives in `~/.config/blooddock` on Linux or `%APPDATA%\blooddock` on Windows (`apps.conf`, `settings.conf`).

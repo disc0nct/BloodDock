@@ -39,7 +39,7 @@ Open Preferences by right-clicking any dock icon and choosing **Settings**.
 | Area | Summary |
 |---|---|
 | Platform | Linux X11 (Wayland through XWayland), Windows 11 preview (Win32/D3D12) |
-| Preferences | BloodHeroUI sidebar with Appearance (live preview, six indicator shapes, Accent or App-icon indicator colors), Behavior (motion, auto-hide, Click effect), Previews, Placements (live preview), Pinned Applications, and About (info + updater) |
+| Preferences | BloodHeroUI sidebar with a themed scrollbar, Appearance (live preview, six indicator shapes, Accent or App-icon indicator colors), Behavior (motion, auto-hide, Click effect), Previews, Placements (live preview), Pinned Applications, and About (info + updater with animated progress, Relaunch, and What's New) |
 | Default theme / style | Blood / Neon |
 | Default pins | Web browser, file manager, terminal, text editor |
 | Hide/show motion | Glide, Spring, Snappy, Instant with adjustable duration |

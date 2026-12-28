@@ -59,7 +59,7 @@ The strip closes automatically after about 14 seconds of inactivity.
 
 Open Preferences with **right-click → Settings**. The dock stays visible as a live preview while Preferences is open, even when auto-hide is enabled. Changes apply immediately and are saved automatically.
 
-Preferences uses a six-section sidebar: **Appearance**, **Behavior**, **Previews**, **Placements**, **Pinned Applications**, and **About**, built with BloodHeroUI components on its dark BloodRed theme. Appearance and Placements share a live dock preview card at the top of the page that renders your current theme, style, accent, opacity, radius, padding, icons, running/active indicators and separator as you change them; the preview uses the real app icons, scales tiles and gaps with icon size, magnification and spacing, and refreshes when apps or running state change. The header shows the active section title and description; **Done** (or Escape) closes Preferences, and the footer keeps **Reset to defaults**.
+Preferences uses a six-section sidebar: **Appearance**, **Behavior**, **Previews**, **Placements**, **Pinned Applications**, and **About**, built with BloodHeroUI components on its dark BloodRed theme. Appearance and Placements share a live dock preview card at the top of the page that renders your current theme, style, accent, opacity, radius, padding, icons, running/active indicators and separator as you change them; the preview uses the real app icons, scales tiles and gaps with icon size, magnification and spacing, and refreshes when apps or running state change. The header shows the active section title and description; **Done** (or Escape) closes Preferences, and the footer keeps **Reset to defaults**. When a section is taller than the window, a theme-matched scrollbar appears on the right; drag the thumb, click the track to jump, or use the mouse wheel. Changing sections, editing the pin search, or removing a pinned app resets the scroll position to the top.
 
 ### Appearance
 
@@ -128,9 +128,10 @@ The last pinned app is always kept so the dock remains recoverable. Pinned order
 
 - **App information** — BloodDock name, tagline, description, version, active platform/backend, toolkit (`Blood + vendored ui + BloodHeroUI`), license (`MIT · BloodHeroUI Apache-2.0`), and project repository
 - **Updates card** — moved here from Behavior:
-  - **Current version** — displays the running BloodDock version
+  - **Current version** — displays the running BloodDock version; while a newer release is available or installed, **Latest release** shows its version
   - **Check for updates** — asks GitHub Releases for the latest release in the background
-  - **Install update** — appears when a newer release is available; on Linux it downloads the matching `.deb` or `.rpm` and `SHA256SUMS`, verifies the checksum, installs via `pkexec`, and restarts BloodDock; on Windows it downloads the portable ZIP and `SHA256SUMS`, verifies the checksum, replaces the install after BloodDock exits, and relaunches it
+  - **Install update** — appears when a newer release is available; it runs the updater and shows the animated progress panel described in [Updater](#updater), then becomes **Relaunch BloodDock** once the update is installed and verified
+  - **What's New card** — appears below Updates whenever a newer release is available or waiting to relaunch, with a version chip and up to five user-facing new/fixed/improved items cleaned from the GitHub release notes. Internal sections and lines (tests, verification, docs, packaging, CI, changelog/version metadata) are skipped; when no user-facing notes remain, the card shows a short GitHub-release fallback.
   - **Check for updates on startup** — automatically checks once when BloodDock starts (default on)
 
 ### Reset to defaults
@@ -192,12 +193,17 @@ The **Start BloodDock at login** switch writes an XDG desktop entry to `$XDG_CON
 
 ## Updater
 
-The **Updates** card in Preferences → About checks the latest GitHub release in the background. The status line reports checking, up to date, update available, download/install progress, or errors. Linux uses `curl` (falling back to `wget`) and verifies/installs through `pkexec`; Windows writes hidden PowerShell helpers under `%APPDATA%\blooddock` and downloads through PowerShell.
+The **Updates** card in Preferences → About checks the latest GitHub release in the background. The status line reports checking, up to date, update available, active phase, ready to relaunch, or errors. Linux uses `curl` (falling back to `wget`) and verifies/installs through `pkexec`; Windows writes hidden PowerShell helpers under `%APPDATA%\blooddock` and downloads through PowerShell.
 
-When an update is available, **Install update** selects the matching asset:
+When an update is available, **Install update** selects the matching asset and starts the visible flow:
 
-- **Linux:** `.deb` on Debian-family systems or `.rpm` on RPM-family systems, plus `SHA256SUMS`; verifies the package checksum and installs through `pkexec` (`apt-get`/`dpkg` or `dnf`/`yum`/`zypper`). After success BloodDock schedules a relaunch through its launcher and exits. Installation needs an administrator/polkit authentication dialog; failures are reported in the card and logged to `update-install.log` in the config directory.
-- **Windows:** portable `BloodDock-<version>-windows-x64.zip` plus `SHA256SUMS`; verifies SHA-256, extracts the new ZIP, waits for the running dock to exit, replaces the install folder contents, and relaunches `BloodDock.exe`. Failures are reported in `update-install.error`/`update-install.log` under `%APPDATA%\blooddock`. Startup errors and "already running" notices are appended to `%APPDATA%\blooddock\blooddock.log`.
+1. **Downloading** — the panel shows the package percentage (or an indeterminate state when the server does not report a length), a spring-smoothed gradient bar with a drifting sheen, and the transferred size.
+2. **Verifying** — the Download step completes and Verify becomes active while the `SHA256SUMS` file is fetched and the package digest is checked. The phase holds briefly so it is always readable.
+3. **Installing** — Download and Verify are marked done and Install becomes active while the Linux package manager installs the package or Windows extracts the verified ZIP.
+4. **Installed and verified** — the panel turns green at 100%, every step is done, and a primary **Relaunch BloodDock** button replaces **Install update**. BloodDock does not restart on its own.
+
+- **Linux:** `.deb` on Debian-family systems or `.rpm` on RPM-family systems, plus `SHA256SUMS`; verifies the package checksum and installs through `pkexec` (`apt-get`/`dpkg` or `dnf`/`yum`/`zypper`). Clicking **Relaunch BloodDock** schedules a relaunch through the installed launcher and exits. Installation needs an administrator/polkit authentication dialog; failures are reported in the card and logged to `update-install.log` in the config directory.
+- **Windows:** portable `BloodDock-<version>-windows-x64.zip` plus `SHA256SUMS`; downloads with streamed progress, verifies SHA-256, extracts the new ZIP, and marks the update ready. The helper then waits without a timeout for BloodDock to exit; clicking **Relaunch BloodDock** closes the app, after which the helper replaces the install folder contents and starts the new `BloodDock.exe`. Failures are reported in `update-install.error`/`update-install.log` under `%APPDATA%\blooddock`. Startup errors and "already running" notices are appended to `%APPDATA%\blooddock\blooddock.log`.
 
 ## Configuration files
 

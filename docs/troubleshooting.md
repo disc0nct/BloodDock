@@ -167,3 +167,9 @@ The update controls live in **Preferences → About → Updates** (current versi
 - **Package script RUNPATH**: install `patchelf` to stamp `RUNPATH=$ORIGIN`; if it is absent the script still builds packages and the wrapper's `LD_LIBRARY_PATH` fallback finds the bundled library.
 - **Linux smoke test fails under Xvfb**: install `xvfb`, `xfwm4`, `xterm`, `x11-apps`, and `mesa-vulkan-drivers` (lavapipe); run `SMOKE_DEBUG=1 bash tests/linux_smoke.sh ./BloodDock` for diagnostics.
 - **Windows portable ZIP**: run `powershell -ExecutionPolicy Bypass -File .\packaging\build-windows.ps1` from the repo root (prefix Blood/LLVM to `PATH`). The script writes `dist\BloodDock-<version>-windows-x64.zip` and checks the Blood GUI subsystem in CI.
+
+## Updates and Relaunch
+
+- **The progress panel stays on Installing for a while:** on Linux the system package manager is still running behind `pkexec`; finish the authentication dialog or wait for the package transaction. On Windows extraction of the ZIP is still in progress. The helper writes `ready` only after verification and extraction complete.
+- **Relaunch BloodDock seems to do nothing:** on Linux BloodDock exits and the launcher starts the new binary after about two seconds; on Windows the helper is still copying the staged files. Check the taskbar/process list for the new instance and inspect `update-install.log` in the config directory. If the helper is still waiting for an old process, close any remaining BloodDock window.
+- **No What's New highlights:** the GitHub release body was empty or contained only headings/links; the card still appears with a fallback pointing to the GitHub release. Publish release notes in the GitHub release body to populate highlights.

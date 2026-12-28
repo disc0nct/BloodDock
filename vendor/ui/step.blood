@@ -2423,6 +2423,52 @@ fn InputDriver.begin_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
     InputDriver.begin_input_with_meta(mut w, ev, serial, default_input_meta(ev, now_ns))
 }
 
+/// Topmost visible scrollbar whose pointer target contains `(x, y)`.
+fn scrollbar_under<Msg>(w: ui.Scene<Msg>, x: f32, y: f32) -> Option<ui.engine.ScrollBarGeom> {
+    let shown = w.slab.shown
+    let found: Option<ui.engine.ScrollBarGeom> = .None
+    for i in 0..shown.scrollbars.len() {
+        let sb = shown.scrollbars[i]
+        let node = sb.node.to_u64()
+        if node >= shown.presented.len() || node >= shown.alpha.len() { continue }
+        if !(shown.alpha[node] > 0.0) || !ui.Rect.contains(sb.hit, x, y) { continue }
+        let clip = shown.clip[node]
+        if !ui.engine.is_no_clip(clip) && !ui.Rect.contains(clip, x, y) { continue }
+        found = .Some(sb)
+    }
+    found
+}
+
+/// Maps a pointer y during a scrollbar drag to the scroll view's target offset.
+fn scrollbar_drag_apply<Msg>(mut w: ui.Scene<Msg>, sd: ui.engine.ScrollDrag, y: f32) -> bool {
+    if !(sd.travel > 0.0) || !(sd.most > 0.0) || !std.f32.is_finite(y) { return false }
+    let ratio = ui.clamp01((y - sd.grab - sd.track_y) / sd.travel)
+    let target = ratio * sd.most
+    let id = ui.Id { bits: sd.key }
+    let cur = w.eph.scroll_at(id, w.now_ns).x
+    let moved = w.eph.scroll_by(id, target - cur, sd.most, w.now_ns)
+    if moved { w.scroll_moved = true }
+    moved
+}
+
+/// Starts a scrollbar drag when `(x, y)` lands on a scrollbar thumb or track, paging immediately
+/// when the press is outside the thumb. Returns false so normal input routing can continue.
+fn scrollbar_drag_begin<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
+    let sb = scrollbar_under(w, x, y) ?? return false
+    let thumb_h = sb.thumb.h
+    let travel = std.f32.max(0.0, sb.track.h - thumb_h)
+    let on_thumb = ui.Rect.contains(sb.thumb, x, y)
+    let grab = if on_thumb { y - sb.thumb.y } else { thumb_h * 0.5 }
+    let sd = ui.engine.ScrollDrag { key: sb.key, grab: grab, track_y: sb.track.y, travel: travel, most: sb.most }
+    w.eph.scroll_drag = .Some(sd)
+    w.eph.pointer_x = x
+    w.eph.pointer_y = y
+    if !on_thumb {
+        let _ = scrollbar_drag_apply(mut w, sd, y)
+    }
+    true
+}
+
 fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, serial: u64, meta: InputMeta) -> (InputDriver, Pump<Msg>) {
     w.input_stashed = .None
     w.input_pending_msg.clear()
@@ -2436,6 +2482,39 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
         w.input_pending_leave = .None
     }
     let d = InputDriver { floor: w.cmd_pending.len(), input_serial: serial, input_meta: meta }
+    if w.eph.scroll_drag is .Some(sd) {
+        match ev {
+            ui.Input.Move { x, y } => {
+                if std.f32.is_finite(x) && std.f32.is_finite(y) {
+                    w.eph.pointer_x = x
+                    w.eph.pointer_y = y
+                    let _ = scrollbar_drag_apply(mut w, sd, y)
+                }
+                ui.input_finish(mut w, .Paint)
+                return (InputDriver {}, .Done)
+            }
+            ui.Input.Up { x, y } => {
+                w.eph.scroll_drag = .None
+                w.eph.pointer_x = x
+                w.eph.pointer_y = y
+                ui.input_finish(mut w, .Paint)
+                return (InputDriver {}, .Done)
+            }
+            ui.Input.Cancel => {
+                w.eph.scroll_drag = .None
+                ui.input_finish(mut w, .Paint)
+                return (InputDriver {}, .Done)
+            }
+            _ => {}
+        }
+    }
+    if ev is ui.Input.Down { x, y } && meta.button is .Left && w.eph.drag is .None && w.eph.input_grip is .None {
+        w.eph.scroll_drag = .None
+        if scrollbar_drag_begin(mut w, x, y) {
+            ui.input_finish(mut w, .Paint)
+            return (InputDriver {}, .Done)
+        }
+    }
     let has_any = w.has_input_handlers() || w.eph.input_grip is .Some(_) || w.eph.input_hover is .Some(_)
         || w.eph.input_focused is .Some(_) || !(w.routing.displayed.inputs.is_empty())
         || w.routing.displayed.focused_input is .Some(_)
