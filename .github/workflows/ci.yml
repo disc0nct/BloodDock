@@ -11,6 +11,9 @@ jobs:
     # Build on Ubuntu 24.04 (glibc 2.39) rather than ubuntu-latest so release
     # packages run on current Ubuntu/Mint LTS desktops and older glibc systems.
     runs-on: ubuntu-24.04
+    env:
+      # C23 #embed in the vendored UI shaders requires Clang 19+.
+      BLOOD_CC: clang-20
     steps:
       - uses: actions/checkout@v4
 
@@ -21,7 +24,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang lld libx11-dev libxext-dev libxtst6 libxcb1-dev libxcb-randr0-dev \
+            clang-20 lld libx11-dev libxext-dev libxtst6 libxcb1-dev libxcb-randr0-dev \
             libwayland-dev libxkbcommon-dev libharfbuzz-dev libfontconfig1-dev \
             libfreetype-dev libdbus-1-dev libglib2.0-dev librsvg2-bin \
             mesa-vulkan-drivers xvfb xfwm4 xterm x11-apps rpm patchelf

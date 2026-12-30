@@ -98,7 +98,7 @@ def check_versions(errors):
 def check_ci(errors):
     workflow = read(".github/workflows/ci.yml").replace("\\", "/")
     checks = [
-        ("ubuntu-latest runner", workflow.count("ubuntu-latest") >= 1),
+        ("Ubuntu 24.04 runner", "runs-on: ubuntu-24.04" in workflow),
         ("windows-latest runner", workflow.count("windows-latest") >= 1),
         ("Linux smoke test", "tests/linux_smoke.sh" in workflow),
         ("Windows smoke test", "tests/windows_smoke.ps1" in workflow),
