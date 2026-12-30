@@ -1,5 +1,5 @@
 Name:           blooddock
-Version:        1.7.1
+Version:        1.7.2
 Release:        1
 Summary:        Sleek application dock built in Blood
 License:        MIT AND Apache-2.0 AND ISC
@@ -74,6 +74,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %changelog
+* Wed Dec 30 2026 disc0nct <disc0nect@users.noreply.github.com> - 1.7.2-1
+- Build Linux release packages on Ubuntu 24.04 with BLOOD_CPU=generic so they require at most glibc 2.39 and run on CPUs without AVX2/BMI2.
+
 * Mon Dec 28 2026 disc0nct <disc0nect@users.noreply.github.com> - 1.7.1-1
 - Fix What's New null/absent release notes parsing, heading preservation, and emphasis cleanup; route scrollbar input through overlay-aware scroll picking and skip non-draggable tiny tracks; report wget Content-Length progress and Windows preparing state; keep warm-frame scrollbar buffers preallocated.
 

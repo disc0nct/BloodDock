@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.7.2] - 2026-12-30
+
+### Fixed
+
+- **Linux release package compatibility:** the Linux CI job now builds on `ubuntu-24.04` (glibc 2.39) instead of `ubuntu-latest` and compiles the release binary with `BLOOD_CPU=generic`. Published `.deb` and `.rpm` packages no longer fail on Ubuntu 24.04 / Linux Mint 22.3 with `GLIBC_2.42 not found`, and no longer execute AVX2/BMI2 instructions on CPUs that lack them.
+- **Documentation:** installation and development guides document the glibc 2.39 / baseline x86-64 package baseline, and troubleshooting covers the `GLIBC_2.xx not found` and illegal-instruction startup failures from earlier packages.
+
+### Changed
+
+- Version metadata bumped to 1.7.2 across the package, runtime, packaging, and docs.
+
 ## [1.7.1] - 2026-12-28
 
 ### Fixed

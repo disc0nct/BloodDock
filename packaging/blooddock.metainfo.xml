@@ -14,6 +14,11 @@
   </provides>
   <url type="homepage">https://github.com/disc0nct/BloodDock</url>
   <releases>
+    <release version="1.7.2" date="2026-12-30">
+      <description>
+        <p>Fixes Linux release package compatibility: CI builds on Ubuntu 24.04 (glibc 2.39) with BLOOD_CPU=generic so published packages run on current Ubuntu/Mint desktops and CPUs without AVX2/BMI2.</p>
+      </description>
+    </release>
     <release version="1.7.1" date="2026-12-28">
       <description>
         <p>Hardens the 1.7.0 What's New notes parser and Settings scrollbar edge cases, adds Linux wget progress totals and the Windows preparing phase, and tightens warm-frame scrollbar reservations.</p>

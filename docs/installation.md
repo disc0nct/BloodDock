@@ -8,6 +8,8 @@ BloodDock targets Linux desktops running an X11 session or XWayland, with an EWM
 
 Download the latest Linux `.deb`, `.rpm`, and `SHA256SUMS` from [GitHub Releases](https://github.com/disc0nct/BloodDock/releases). Linux packages come from Linux build releases; Windows preview releases ship the portable ZIP described under [Windows 11](#windows-11).
 
+Linux release packages are built on Ubuntu 24.04 with a baseline x86-64 binary (`BLOOD_CPU=generic`), so they require glibc 2.39 or newer and work on CPUs without AVX2/BMI2. On older-glibc distributions, build from source as described under [Run from source](#run-from-source).
+
 Verify checksums:
 
 ```sh
@@ -121,4 +123,4 @@ Artifacts are written to `dist/`:
 - `blooddock-<version>-<release>.x86_64.rpm`
 - `SHA256SUMS`
 
-`VERSION` and `RELEASE` environment variables override the defaults (`1.7.1` and `1`). `BLOODDOCK_BIN` overrides the release binary path and `WGPU_LIB` overrides the bundled `libwgpu_native.so`.
+`VERSION` and `RELEASE` environment variables override the defaults (`1.7.2` and `1`). `BLOODDOCK_BIN` overrides the release binary path and `WGPU_LIB` overrides the bundled `libwgpu_native.so`.

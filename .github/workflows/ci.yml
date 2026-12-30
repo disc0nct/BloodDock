@@ -8,7 +8,9 @@ on:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    # Build on Ubuntu 24.04 (glibc 2.39) rather than ubuntu-latest so release
+    # packages run on current Ubuntu/Mint LTS desktops and older glibc systems.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -58,6 +60,9 @@ jobs:
         run: blood lint
 
       - name: Build Linux release binary
+        env:
+          # Emit baseline x86-64 code so the dock runs on CPUs without AVX2/BMI2.
+          BLOOD_CPU: generic
         run: blood build blooddock.main -o BloodDock --release
 
       - name: Build Linux packages

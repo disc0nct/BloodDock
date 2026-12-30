@@ -25,6 +25,10 @@ pkill -x BloodDock
 
 If the dock window is hidden by auto-hide, it is still running. Touch or move the pointer to the configured screen edge to reveal it.
 
+### “GLIBC_2.xx not found” or immediate illegal instruction
+
+Release packages before 1.7.2 were built on a newer Ubuntu runner (`ubuntu-latest`, glibc 2.42) without a generic CPU target. On older distributions the loader reports `GLIBC_2.42 not found`; on CPUs without AVX2/BMI2 the process stops with `SIGILL` (illegal instruction). BloodDock 1.7.2 and newer packages are built on Ubuntu 24.04 with `BLOOD_CPU=generic` (glibc 2.39+, baseline x86-64). On older-glibc systems, build from source.
+
 ### Release package starts and exits immediately
 
 Run the wrapper in a terminal to see errors:

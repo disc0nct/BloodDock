@@ -70,7 +70,7 @@ powershell -ExecutionPolicy Bypass -File .\tests\windows_smoke.ps1 -Binary .\.wi
 
 It launches BloodDock with an isolated temporary `%APPDATA%`, verifies the dock window is placed and uses the DirectComposition alpha path (`mode=dcomp region=0,0,0` with a round radius hit-test property) or the rounded-region fallback (`mode=region region=3,0,1`), checks that a second launch exits cleanly and logs `BloodDock is already running.`, then isolates the desktop by minimizing other windows (restoring them in `finally`), launches a `smart_hide=true` / `hide_delay_ms=0` dock, moves a temporary probe window onto and away from it across three poll phases, asserts hide/reveal `<=500 ms` (`autohide=<hide>ms/<show>ms`), verifies the executable's embedded Win32 icon (`ExtractIconExW`) and the window class/window icons (`GetClassLongPtrW` + `WM_GETICON`, reported as `icons=<count>`), and runs a third right-edge `auto_hide=true` / `show_unpinned=false` dock pinned to a temporary Start Menu shortcut for the PowerShell process itself: a pumped red probe window is created, minimized after the poll-time preview cache primes it while a separate minimized File Explorer window verifies `show_unpinned=false` compact geometry, the right-edge dock is revealed by edge touch, the preview is checked for cached red thumbnail pixels, the pointer is moved across the dock-to-card bridge while verifying the dock and preview stay visible, a left click on the tile is checked to restore/focus the probe and close the preview, and a restart with `show_unpinned=true` verifies the unpinned Explorer app is added (`preview=auto-hide+minimized unpinned=excluded+included`). It then cleans up processes and the temp config.
 
-`.github/workflows/ci.yml` runs parity, `blood check`, `blood test`, `blood lint`, `blood build`, packaging, and the live smoke test on Ubuntu, plus parity, check/test/lint, build, a Windows GUI-subsystem check, and the live Windows smoke test on `windows-latest`.
+`.github/workflows/ci.yml` runs parity, `blood check`, `blood test`, `blood lint`, `blood build` (on `ubuntu-24.04` with `BLOOD_CPU=generic` so release packages target glibc 2.39 and baseline x86-64 CPUs), packaging, and the live smoke test on Ubuntu, plus parity, check/test/lint, build, a Windows GUI-subsystem check, and the live Windows smoke test on `windows-latest`.
 
 ### Platform parity gate
 
@@ -78,7 +78,7 @@ Linux and Windows are co-equal targets. Run the parity gate locally before commi
 
 ```sh
 python tests/check_platform_parity.py
-# expected: PLATFORM_PARITY_OK version=1.7.1 ffi=31 backends=linux+windows ci=linux+windows
+# expected: PLATFORM_PARITY_OK version=1.7.2 ffi=31 backends=linux+windows ci=linux+windows
 ```
 
 It verifies that every `bd_*` FFI hook declared in `pub extern service X11Dock` is defined in both `native/dock_x11.c` and `native/dock_win.c`, that `package.blood` has matching Linux and Windows link targets with `-std=c23`, the shared `bd_*` symbol filter, and the Windows icon resource link/files, that version metadata in `package.blood`, `dock_runtime.blood`, `packaging/`, `docs/windows.md`, `docs/installation.md`, and `CHANGELOG.md` matches, and that CI runs check/test/lint/build/packaging plus both live smoke tests and this gate on Linux and Windows runners. Both CI jobs must pass on the same commit before tagging a release.
